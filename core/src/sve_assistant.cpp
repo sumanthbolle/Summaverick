@@ -5,6 +5,7 @@
 // this file wires them to the store and the model. Nothing here throws out of a C function.
 #include "sve_core.h"
 #include "sve_internal.h"
+#include "sve_brainmap.h"
 #include "sve_chat.h"
 #include "sve_context.h"
 #include "sve_extract.h"
@@ -975,6 +976,54 @@ json cited_answer(sve::Store &st, const std::string &model_out, const sve::Relev
     return ask_result(c.answer, c.sources, false, false);
 }
 
+// The recordings' decision maps (sve_brainmap.h claims_material) for the question, put first in the material under
+// their own heading and labelled on from the highest label in use, so their citations resolve to the passage that
+// says each line. about: {"note_id","key"} when Ask was opened from a map node: that node's words join the question
+// and its recording is read first. Lines the health check flags are left out. Returns how many were added.
+int add_claim_lines(sve::Store &st, sve::Relevant &rel, const std::string &question, const json &about,
+                    const std::function<bool(const std::string &)> &flagged, size_t max_bytes) {
+    json maps = json::array();
+    std::string q = question;
+    const int64_t about_note = about.is_object() ? jint(about, "note_id", 0) : 0;
+    const std::string about_key = about.is_object() ? jstr(about, "key") : "";
+    for (const auto &m : st.claims_maps(30)) {
+        json one = {{"note_id", m["note_id"]}, {"title", m["title"]}, {"view", sve::claims_view(m["graph"])}};
+        if (about_note > 0 && jint(m, "note_id", 0) == about_note) {
+            for (const auto &n : one["view"]["nodes"]) if (jstr(n, "key") == about_key) q += " " + jstr(n, "label");
+            maps.insert(maps.begin(), one);
+        } else {
+            maps.push_back(one);
+        }
+    }
+    const json lines = sve::claims_material(maps, q, 8);
+    if (lines.empty()) return 0;
+    if (!rel.sources.is_array()) rel.sources = json::array();
+    int high = 0;
+    for (const auto &s : rel.sources) {
+        const std::string l = jstr(s, "label");
+        if (l.size() > 1) high = std::max(high, atoi(l.c_str() + 1));
+    }
+    std::string block = "Plans and decisions from the recordings' maps (a recorded plan is not something that happened; "
+                        "give the latest recorded status, and say the recordings cannot tell what is true now):\n";
+    json added = json::array();
+    for (const auto &l : lines) {
+        const std::string text = jstr(l, "text");
+        if (flagged(text)) continue;
+        const std::string label = "S" + std::to_string(++high);
+        const int64_t sec = std::max<int64_t>(0, jint(l, "start_sec", 0));
+        char at[32];
+        snprintf(at, sizeof at, "%02lld:%02lld", (long long)(sec / 60), (long long)(sec % 60));
+        const std::string line = "[" + label + "] " + jstr(l, "title") + " " + at + ": " + text + "\n";
+        if (block.size() + line.size() + rel.block.size() > max_bytes) break;
+        block += line;
+        added.push_back({{"label", label}, {"note_id", l["note_id"]}, {"start_sec", l["start_sec"]}, {"title", l["title"]}});
+    }
+    if (added.empty()) return 0;
+    rel.block = block + (rel.block.empty() ? "" : "\n" + rel.block);
+    for (const auto &a : added) rel.sources.push_back(a);
+    return (int)added.size();
+}
+
 std::string ask_system(sve::Store &st) {
     return sve::context_system(st, sve::skills::system(sve::skills::Skill::ask, kSafety));
 }
@@ -1001,6 +1050,7 @@ char *sve_assistant_ask(sve_ctx *ctx, const char *question, sve_progress_cb cb, 
         const auto is_med = [&](const std::string &t) { return sve::mentions_medicine(t, names); };
         json med = medicine_material_answer(st, rel, is_med, lang);
         if (!med.is_null()) return dump(med);
+        add_claim_lines(st, rel, q, json(), [&](const std::string &t) { return sve::health_text(t, names); }, 7000);
         if (rel.sources.empty()) return dump(ask_result(sve::not_found_text(lang), json::array(), true, false));
         if (!ctx->llm) return nullptr;
 
@@ -1262,7 +1312,14 @@ char *sve_assistant_chat(sve_ctx *ctx, const char *messages_json, const char *la
             }
         }
         sve::add_passages(rel, std::move(passages), words, names, 7000);
-        const bool scores = best_hits > 0;
+        // The recordings' maps: what was decided, what depends on what, the latest recorded status.
+        const json about = messages.back().is_object() && messages.back().contains("about") ? messages.back()["about"] : json();
+        const int plan_lines = add_claim_lines(st, rel, q, about, flagged, 8000);
+        if (plan_lines > 0 && best_hits == 0 && !rel.sources.empty()) {
+            best_source = source_of(rel.sources[rel.sources.size() - (size_t)plan_lines]);
+            best_text = piece_text(st, jint(best_source, "note_id", 0), jint(best_source, "start_sec", 0));
+        }
+        const bool scores = best_hits > 0 || plan_lines > 0;
         const auto nothing = [&]() {
             // kind "health" when the question itself was about health: the next turn is sticky. Not on a sticky refusal,
             // or one health question would refuse the whole chat after it.

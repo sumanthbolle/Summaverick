@@ -299,6 +299,19 @@ char *sve_assemble_output_with_gaps(sve_ctx *ctx, int64_t note_id, sve_output_ki
  * get "quote" in their check fields. Returns that report plus "events" (each check and retry, for the activity log);
  * {"cancelled":true,...} when cb cancelled (nothing stored); NULL on error. */
 char *sve_verify_note(sve_ctx *ctx, int64_t note_id, sve_progress_cb cb, void *user);
+/* The recording's decision map (sve_brainmap.h claims). Build ("mode":"build": the note has no map, or one from an
+ * older transcript revision): the model proposes typed nodes and links with their passages (one call per window of
+ * the transcript, the loaded model reused), then each is checked in code and with yes/no calls; recheck ("recheck":
+ * a word was fixed since): the stored map is checked again against the corrected passages, no new proposal. Published
+ * atomically for the revision read at the start; a transcript changed meanwhile: {"stale":true}, nothing stored.
+ * Returns {"ok","mode","nodes","edges","shown","unchecked","judge_calls","unjudged","stale"}; {"cancelled":true} when cb
+ * cancelled; NULL on error or no model. */
+char *sve_claims_build(sve_ctx *ctx, int64_t note_id, sve_progress_cb cb, void *user);
+/* The map the note's screen draws (claims_view) plus "state": "none" (never built), "due" (out of date or waiting for
+ * a recheck; the stored map is still drawn) or "ready", and "revision". */
+char *sve_claims_json(sve_ctx *ctx, int64_t note_id);
+/* Notes whose map is due, newest first: [{"note_id","mode","revision"}], at most limit. */
+char *sve_claims_due_json(sve_ctx *ctx, int limit);
 /* Deletes the stored parts and their try counts of a note: kind 1 notes, 2 questions or -1 all kinds; idx a part or
  * -1 all parts. The sections stay. Returns the rows deleted (parts plus try rows), -1 on error. */
 int   sve_section_outputs_clear(sve_ctx *ctx, int64_t note_id, int kind, int idx);

@@ -80,6 +80,8 @@ struct AskView: View {
     @State private var notificationsOff = false
     @State private var toast: String?
     @FocusState private var fieldFocused: Bool
+    /// The decision-map item Ask was opened from ("Ask about this"): sent with the next question, then cleared.
+    @State private var about: (about: ChatMessage.About, label: String)?
 
     /// The longest voice question.
     private static let maxVoiceSeconds: TimeInterval = 30
@@ -514,6 +516,21 @@ struct AskView: View {
                 }
                 .padding(.horizontal, 4)
             }
+            if let about {
+                HStack(spacing: 8) {
+                    Image(systemName: "point.3.connected.trianglepath.dotted").accessibilityHidden(true)
+                    Text("About: \(about.label)").lineLimit(2)
+                    Spacer(minLength: 0)
+                    Button { self.about = nil } label: {
+                        Image(systemName: "xmark.circle.fill").frame(minWidth: 44, minHeight: 44)
+                    }
+                    .accessibilityLabel(Text("Ask without this item"))
+                }
+                .font(.callout).foregroundStyle(Theme.secondary)
+                .padding(.horizontal, 12)
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+                .accessibilityElement(children: .contain)
+            }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     chip("Quiz me", isTelugu ? "నా ఇటీవలి రికార్డింగ్‌ల మీద నాకు క్విజ్ పెట్టండి." : "Quiz me on my recent recordings.")
@@ -599,6 +616,11 @@ struct AskView: View {
     // MARK: asking
 
     private func takeDraft() {
+        if let a = router.askAbout {
+            router.askAbout = nil
+            about = a
+            fieldFocused = true
+        }
         guard let d = router.askDraft else { return }
         router.askDraft = nil
         text = d
@@ -663,8 +685,10 @@ struct AskView: View {
     private func ask(_ id: UUID, _ q: String, instant: Bool) {
         generating = true
         // The earlier turns of this chat go with it (the core trims them to its token budget).
+        let context = about?.about
+        about = nil   // one question carries it; the next is the person's own again
         let messages = ChatWindow.messages(earlier: chats.turns(before: id).map(\.windowTurn), question: q,
-                                           quizAsked: chats.quizAsked(turn: id))
+                                           quizAsked: chats.quizAsked(turn: id), about: context)
         askTask = Task {
             defer { generating = false; askTask = nil }
             do {

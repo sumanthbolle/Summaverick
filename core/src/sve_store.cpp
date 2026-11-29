@@ -250,6 +250,44 @@ CREATE TABLE IF NOT EXISTS relations (
     edited INTEGER NOT NULL DEFAULT 0, edits TEXT, created_at INTEGER NOT NULL, decided_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS relations_note ON relations(note_id, status);
+-- A recording's decision map (sve_brainmap.h, check_claims): typed nodes and links, each with the passages that say
+-- it, as last published for the note's revision. claim_state.revision is the notes.revision it was built or checked
+-- from; status 'recheck': a word was corrected since, the stored map waits to be checked again. Everything goes with
+-- its note. note_corrections: the words the person fixed, so a map built again still says what they corrected.
+CREATE TABLE IF NOT EXISTS claim_nodes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    note_id INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    key TEXT NOT NULL, kind TEXT NOT NULL, label TEXT NOT NULL, owner TEXT NOT NULL DEFAULT '',
+    date_text TEXT NOT NULL DEFAULT '', condition TEXT NOT NULL DEFAULT '', modality TEXT NOT NULL DEFAULT 'stated',
+    status TEXT NOT NULL DEFAULT '', verify TEXT NOT NULL DEFAULT 'unchecked'
+        CHECK(verify IN ('supported','contradicted','unchecked')),
+    why TEXT NOT NULL DEFAULT '', superseded_by TEXT NOT NULL DEFAULT '', replaces TEXT NOT NULL DEFAULT '',
+    corrected INTEGER NOT NULL DEFAULT 0, UNIQUE(note_id, key)
+);
+CREATE TABLE IF NOT EXISTS claim_edges (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    note_id INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    from_key TEXT NOT NULL, to_key TEXT NOT NULL, relation TEXT NOT NULL, verb TEXT NOT NULL DEFAULT '',
+    condition TEXT NOT NULL DEFAULT '', verify TEXT NOT NULL DEFAULT 'unchecked'
+        CHECK(verify IN ('supported','contradicted','unchecked')),
+    why TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS claim_evidence (
+    note_id INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    owner TEXT NOT NULL CHECK(owner IN ('node','edge')), owner_id INTEGER NOT NULL,
+    start_sec INTEGER NOT NULL, quote TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS claim_evidence_owner ON claim_evidence(owner, owner_id);
+CREATE INDEX IF NOT EXISTS claim_edges_note ON claim_edges(note_id);
+CREATE TABLE IF NOT EXISTS claim_state (
+    note_id INTEGER PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL, status TEXT NOT NULL CHECK(status IN ('published','recheck')), updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS note_corrections (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    note_id INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    from_word TEXT NOT NULL, to_word TEXT NOT NULL, created_at INTEGER NOT NULL
+);
 CREATE TRIGGER IF NOT EXISTS memories_ad_embed AFTER DELETE ON memories BEGIN
   DELETE FROM embeddings WHERE kind='memory' AND ref=old.id;
 END;
@@ -307,7 +345,10 @@ bool Store::add_missing_columns() {
                                      {"notes", "transcribed_at",
                                       "ALTER TABLE notes ADD COLUMN transcribed_at INTEGER; "
                                       "UPDATE notes SET transcribed_at=created_at "
-                                      "WHERE trim(coalesce(transcript,''))<>''"}};
+                                      "WHERE trim(coalesce(transcript,''))<>''"},
+                                     // The transcript's revision: a corrected word or new pieces raise it, so what
+                                     // was built from an older one (the decision map) is known to be out of date.
+                                     {"notes", "revision", "ALTER TABLE notes ADD COLUMN revision INTEGER NOT NULL DEFAULT 1"}};
     auto missing = [&](const char *t, const char *c) {
         return query_rows((std::string("SELECT 1 FROM pragma_table_info('") + t + "') WHERE name=?").c_str(), {c}).empty();
     };
@@ -633,8 +674,134 @@ int Store::replace_word(int64_t note_id, const std::string &from, const std::str
     for (const char *col : {"from_name", "to_text", "quote"})
         pass(std::string("SELECT id, ") + col + " FROM relations WHERE note_id=?", {id},
              std::string("UPDATE relations SET ") + col + "=? WHERE id=?", {"id"}, col, false);
+    // The decision map: a node that changes is the person's correction, unchecked until checked again; its passages
+    // change with it, and the map waits for that check (status recheck) at the note's new revision.
+    for (const char *col : {"label", "owner", "date_text", "condition"})
+        pass(std::string("SELECT id, ") + col + " FROM claim_nodes WHERE note_id=?", {id},
+             std::string("UPDATE claim_nodes SET ") + col + "=?, corrected=1, verify=CASE WHEN verify='contradicted' "
+             "THEN verify ELSE 'unchecked' END, why=CASE WHEN verify='contradicted' THEN why ELSE 'corrected' END WHERE id=?",
+             {"id"}, col, false);
+    pass("SELECT rowid AS rid, quote FROM claim_evidence WHERE note_id=?", {id},
+         "UPDATE claim_evidence SET quote=? WHERE rowid=?", {"rid"}, "quote", false);
+    ok = ok && run("UPDATE claim_nodes SET corrected=1, verify=CASE WHEN verify='contradicted' THEN verify ELSE 'unchecked' END, "
+                   "why=CASE WHEN verify='contradicted' THEN why ELSE 'corrected' END WHERE note_id=? AND id IN "
+                   "(SELECT owner_id FROM claim_evidence WHERE note_id=? AND owner='node' AND quote LIKE '%' || ? || '%')",
+                   {id, id, to});
+    if (ok && changed > 0) {
+        ok = run("UPDATE notes SET revision=revision+1 WHERE id=?", {id}) &&
+             run("INSERT INTO note_corrections(note_id,from_word,to_word,created_at) VALUES(?,?,?,CAST(strftime('%s','now') AS INTEGER))",
+                 {id, from, to}) &&
+             run("UPDATE claim_state SET status='recheck', revision=(SELECT revision FROM notes WHERE id=?) WHERE note_id=?", {id, id});
+    }
     if (!ok) { std::string e = err_; rollback(); err_ = e; return -1; }
     return commit() ? changed : -1;
+}
+
+static json jget(const json &o, const char *k, json dflt);
+
+int64_t Store::note_revision(int64_t note_id) {
+    const json r = query_rows("SELECT revision FROM notes WHERE id=?", {note_id});
+    return r.empty() ? 0 : jget(r[0], "revision", 1).get<int64_t>();
+}
+
+bool Store::claims_publish(int64_t note_id, int64_t revision, const json &graph) {
+    if (!begin()) return false;
+    bool ok = true;
+    if (note_revision(note_id) != revision) { rollback(); err_ = "stale revision"; return false; }
+    const json nid = note_id;
+    ok = run("DELETE FROM claim_evidence WHERE note_id=?", {nid}) && run("DELETE FROM claim_edges WHERE note_id=?", {nid}) &&
+         run("DELETE FROM claim_nodes WHERE note_id=?", {nid});
+    auto evidence = [&](const char *owner, int64_t owner_id, const json &o) {
+        if (!o.contains("evidence") || !o["evidence"].is_array()) return;
+        for (const auto &e : o["evidence"])
+            if (ok) ok = run("INSERT INTO claim_evidence(note_id,owner,owner_id,start_sec,quote) VALUES(?,?,?,?,?)",
+                             {nid, owner, owner_id, jget(e, "start_sec", 0), jget(e, "quote", "")});
+    };
+    if (graph.contains("nodes") && graph["nodes"].is_array())
+        for (const auto &n : graph["nodes"]) {
+            if (!ok) break;
+            int64_t id = 0;
+            const json corrected = jget(n, "corrected", false);
+            ok = run("INSERT INTO claim_nodes(note_id,key,kind,label,owner,date_text,condition,modality,status,verify,why,"
+                     "superseded_by,replaces,corrected) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                     {nid, jget(n, "key", ""), jget(n, "kind", ""), jget(n, "label", ""), jget(n, "owner", ""), jget(n, "date", ""),
+                      jget(n, "condition", ""), jget(n, "modality", "stated"), jget(n, "status", ""), jget(n, "verify", "unchecked"),
+                      jget(n, "why", ""), jget(n, "superseded_by", ""), jget(n, "replaces", ""),
+                      (corrected.is_boolean() && corrected.get<bool>()) ? 1 : 0}, &id);
+            evidence("node", id, n);
+        }
+    if (graph.contains("edges") && graph["edges"].is_array())
+        for (const auto &e : graph["edges"]) {
+            if (!ok) break;
+            int64_t id = 0;
+            ok = run("INSERT INTO claim_edges(note_id,from_key,to_key,relation,verb,condition,verify,why) VALUES(?,?,?,?,?,?,?,?)",
+                     {nid, jget(e, "from", ""), jget(e, "to", ""), jget(e, "relation", ""), jget(e, "verb", ""),
+                      jget(e, "condition", ""), jget(e, "verify", "unchecked"), jget(e, "why", "")}, &id);
+            evidence("edge", id, e);
+        }
+    ok = ok && run("INSERT INTO claim_state(note_id,revision,status,updated_at) VALUES(?,?,'published',CAST(strftime('%s','now') AS INTEGER)) "
+                   "ON CONFLICT(note_id) DO UPDATE SET revision=excluded.revision, status='published', updated_at=excluded.updated_at",
+                   {nid, revision});
+    if (!ok) { std::string e = err_; rollback(); err_ = e; return false; }
+    return commit();
+}
+
+json Store::claims_stored(int64_t note_id) {
+    const json nid = note_id;
+    json out = {{"nodes", json::array()}, {"edges", json::array()}, {"state", nullptr}};
+    const json st = query_rows("SELECT revision, status FROM claim_state WHERE note_id=?", {nid});
+    if (!st.empty()) out["state"] = st[0];
+    auto spans = [&](const char *owner, int64_t id) {
+        json a = json::array();
+        for (const auto &r : query_rows("SELECT start_sec, quote FROM claim_evidence WHERE owner=? AND owner_id=? ORDER BY rowid",
+                                        {owner, id}))
+            a.push_back(r);
+        return a;
+    };
+    for (auto r : query_rows("SELECT id, key, kind, label, owner, date_text, condition, modality, status, verify, why, "
+                             "superseded_by, replaces, corrected FROM claim_nodes WHERE note_id=? ORDER BY id", {nid})) {
+        r["date"] = r["date_text"];
+        r.erase("date_text");
+        r["corrected"] = jget(r, "corrected", 0).get<int64_t>() != 0;
+        r["evidence"] = spans("node", r["id"].get<int64_t>());
+        out["nodes"].push_back(r);
+    }
+    for (auto r : query_rows("SELECT id, from_key, to_key, relation, verb, condition, verify, why FROM claim_edges "
+                             "WHERE note_id=? ORDER BY id", {nid})) {
+        r["from"] = r["from_key"];
+        r["to"] = r["to_key"];
+        r.erase("from_key");
+        r.erase("to_key");
+        r["evidence"] = spans("edge", r["id"].get<int64_t>());
+        out["edges"].push_back(r);
+    }
+    return out;
+}
+
+json Store::claims_due(int limit) {
+    return query_rows(
+        "SELECT n.id AS note_id, n.revision AS revision, "
+        "CASE WHEN s.status='recheck' AND s.revision=n.revision THEN 'recheck' ELSE 'build' END AS mode "
+        "FROM notes n LEFT JOIN claim_state s ON s.note_id=n.id "
+        "WHERE trim(coalesce(n.transcript,''))<>'' AND (s.note_id IS NULL OR s.revision<>n.revision OR s.status<>'published') "
+        "ORDER BY n.created_at DESC, n.id DESC LIMIT ?", {limit});
+}
+
+json Store::note_corrections(int64_t note_id) {
+    return query_rows("SELECT from_word AS \"from\", to_word AS \"to\" FROM note_corrections WHERE note_id=? ORDER BY id", {note_id});
+}
+
+json Store::claims_maps(int limit) {
+    json out = json::array();
+    for (const auto &r : query_rows("SELECT n.id AS note_id, n.title AS title, n.created_at AS created_at FROM notes n "
+                                    "JOIN claim_state s ON s.note_id=n.id ORDER BY n.created_at DESC, n.id DESC LIMIT ?", {limit})) {
+        json m = r;
+        json g = claims_stored(r["note_id"].get<int64_t>());
+        g.erase("state");
+        m["graph"] = g;
+        out.push_back(m);
+    }
+    return out;
 }
 
 bool Store::setting_set(const std::string &k, const std::string &v) {
@@ -747,6 +914,7 @@ bool Store::set_pieces(int64_t note_id, const json &pieces) {
         ok = run("INSERT INTO transcript_pieces(note_id,idx,start_sec,text,conf) VALUES(?,?,?,?,?)",
                  {note_id, idx++, jget(p, "start_sec", 0), jget(p, "text", ""), conf.is_number() ? conf : json(nullptr)});
     }
+    ok = ok && run("UPDATE notes SET revision=revision+1 WHERE id=?", {note_id});
     if (!ok) { std::string e = err_; exec("ROLLBACK"); err_ = e; return false; }
     return exec("COMMIT");
 }
@@ -1598,7 +1766,8 @@ static const char *kAssistantSettings[] = {"profile", "insight.last_date"};
 
 bool Store::wipe_assistant() {
     // Children before parents, so no foreign key blocks a delete; the FTS triggers clean the indexes.
-    static const char *kTables[] = {"relations", "embeddings", "person_questions", "memory_entities", "memory_sources", "memory_progress", "memories",
+    static const char *kTables[] = {"claim_evidence", "claim_edges", "claim_nodes", "claim_state", "note_corrections",
+                                    "relations", "embeddings", "person_questions", "memory_entities", "memory_sources", "memory_progress", "memories",
                                     "suggestions", "reminders", "tasks", "note_topics", "topics", "memory",
                                     "medicines", "decisions", "insights", "section_outputs", "step_attempts", "sections",
                                     "transcript_pieces"};

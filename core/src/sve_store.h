@@ -260,6 +260,23 @@ public:
     // The memory's "who" words and its one who link (topic 0: none). No transaction of its own.
     bool set_memory_who(int64_t memory_id, int64_t topic_id, const std::string &who);
 
+    // ---- the decision map (sve_brainmap.h claims) ----
+    // The note's transcript revision (1 for a new note; raised by set_pieces and replace_word), 0 for no note.
+    int64_t note_revision(int64_t note_id);
+    // Replaces the note's map with `graph` (claims_to_json form) and marks it published at `revision`, in one
+    // transaction. False, nothing written, when the note is now at another revision (a word was fixed or the
+    // transcript changed while it was built): the caller builds again. Publishing the same revision again replaces it.
+    bool claims_publish(int64_t note_id, int64_t revision, const json &graph);
+    // The stored map in claims_to_json form plus "state": {"revision","status"} or null when none was built.
+    json claims_stored(int64_t note_id);
+    // Notes whose map is due, newest first: [{"note_id","mode":"build"|"recheck","revision"}]. build: never built, or
+    // built from an older transcript; recheck: a corrected word waits for its check. Only notes with a transcript.
+    json claims_due(int limit);
+    // The words the person fixed in a note: [{"from","to"}], oldest first.
+    json note_corrections(int64_t note_id);
+    // Recordings' published maps for Ask: [{"note_id","title","created_at","graph"}], newest first, at most `limit`.
+    json claims_maps(int limit);
+
     // Deletes everything the assistant stored, in one transaction: profile and other assistant settings,
     // medicines, memory, memories (with sources, links, progress), relations, reminders, tasks, topics and links, person questions,
     // suggestions, decisions, insights, transcript pieces, meaning vectors. Notes and other settings are kept (the host deletes notes). Not nested in begin().

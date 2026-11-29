@@ -15,8 +15,8 @@ struct NoteDetailView: View {
     @State private var check: NoteCheck.Report?
     /// The outputs are stored and their check has not finished (ProcessingPipeline.checksDue).
     @State private var checksPending = false
-    enum MapMode: Hashable { case flow, graph }
-    @State private var mapMode: MapMode = .flow
+    enum MapMode: Hashable { case decisions, flow, graph }
+    @State private var mapMode: MapMode = .decisions
     @State private var loaded = false
     @State private var pieces: [TranscriptPiece] = []
     @State private var chapters: [Chapter] = []
@@ -292,11 +292,17 @@ struct NoteDetailView: View {
     @ViewBuilder private var content: some View {
         if tab == .map {
             Picker("Show", selection: $mapMode) {
+                Text("Decisions").tag(MapMode.decisions)
                 Text("Flow").tag(MapMode.flow)
                 Text("Graph").tag(MapMode.graph)
             }
             .pickerStyle(.segmented)
-            if mapMode == .flow {
+            if mapMode == .decisions {
+                // Plays here without leaving the map; with the audio gone, the passages' words and times are shown.
+                DecisionMapScreen(noteID: noteID,
+                                  onPlay: audioPath.map { p in { sec in playChapter(p, sec) } },
+                                  onFix: { quote in fixing = FixTarget(text: quote) })
+            } else if mapMode == .flow {
                 NoteFlowView(noteID: noteID, chapters: chapters) { sec in playMoment(noteID, sec) }
             } else {
                 // This recording's map: its centre is the title. Sideways drags turn it; up and down scroll the page.

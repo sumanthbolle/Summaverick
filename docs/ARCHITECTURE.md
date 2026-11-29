@@ -151,6 +151,33 @@ Files on disk:
 
 **Knowledge graph.** `sve_brain_map_json` (`sve_brainmap.cpp`) builds `{center, list, branches, links}` for one note or all recordings. `Views/Map/BrainMapView.swift` and `BrainMapLayout.swift` draw it. The owner wants 3D animation and rich styling here (memory note "Mind map design"); treat the current view as the first version. The UI calls it Knowledge graph.
 
+**Decision map** (2026-11-30; `sve_brainmap.h` claims, `sve_claims_build/json/due_json`).
+- **What it shows.** One recording's typed nodes: topics, decisions, actions, open questions, and for a lesson concepts, examples and exceptions. Links between them are directed and short ("if finance approves", "for example"). Every node and link keeps the exact passages that say it, many-to-many. The Map tab's Decisions view (`DecisionMapScreen` in `BrainMapView.swift`):
+  - Decisions are drawn as diamonds, actions as cards with their owner and date.
+  - Conditional links are dashed and labelled with their condition.
+  - Every status is an icon plus words.
+  - The map opens on the main decision and its neighbours; tapping an item opens its branch and its detail: play each passage (or read it when the audio has gone), "Previously …", its links, Fix a word, and Ask about this.
+  - VoiceOver or large text: a list.
+- **Building it.** It runs right after a note's check, with the loaded Gemma: one JSON proposal per window of the transcript. A reply cut off at the token limit is salvaged item by item.
+- **Checking it.** Code checks every proposal first:
+  - The quote must be in the recording.
+  - The label must be about the quote.
+  - Owner and date must be in one sentence that the owner says, is named in, or is addressed in ("Monday" said by another speaker fails).
+  - A condition must be said as one.
+  - Tentative words and "pending" are kept.
+  - Health and medicine items never reach the map.
+
+  A yes/no call (`claims_check`, at most 12 per build, reading the transcript around the item) decides what code cannot. Every structural link is checked in code: assigned to, requires, the if-yes and if-no branches, and an example or exception said as one. Every other link goes to the yes/no call.
+- **Three outcomes.** Supported; contradicted (never drawn); unchecked (no judge or no budget). Unchecked is drawn and marked "Not checked", never shown as passed. A verified sentence can describe a pending decision.
+- **Corrections in the recording.** An explicit correction ("Correction, Priya will review it on Thursday") supersedes the item it corrects. Its links move to the new item, and the old item becomes its history. A conflict with no correction stays as a disputed link.
+- **Storage and revisions.** Tables: `claim_nodes`, `claim_edges`, `claim_evidence`, `claim_state` and `note_corrections`; all of them go with their note.
+  - `notes.revision` rises with new pieces or a fixed word, and a build publishes atomically only for the revision it read. A stale build stores nothing; publishing the same revision again replaces the map.
+  - Fix a word changes the map's labels and passages in place, marks them "You corrected this" and unchecked, and sets the map to recheck. The recheck reruns the checks on the stored graph with no new proposal. The person's correction never disappears on a judge "no".
+- **Due work.** The due list comes from the store (`claims_due`), so it survives relaunch and covers older notes. The resume loop drains it last, newest note first, under the usual heat, foreground and recording rules. Opening the map never runs the model.
+- **Ask.** `add_claim_lines` (`sve_assistant.cpp`) gives the question's matching nodes and up to two links away (cycles stop) to Gemma, labelled like other material, so citations resolve to the passage. The material says that a recorded plan is not something that happened, and gives the latest recorded status, user-corrected and not-checked marks, and earlier versions. "Ask about this" sends the node as `about` with the person's own question.
+- **Tests and measurement.** `core/tests/test_claims.cpp` and `smoke_gemma.sh api` (run_plan: build, interrupt, restart, Ask cites 00:32, Thursday to Wednesday, delete). On the Mac with the real model: `core/tests/devtools/claims_eval.cpp` and `fixtures/budget_decision.txt`, `lesson_photosynthesis.txt`.
+- **Not done yet:** cross-recording supersession and dependencies, preference-scoped skills, the phone measurements.
+
 **Retrieval for Ask** (top priority per the owner).
 - Keyword: FTS5 over notes, pieces and memories, plus `sve_textmatch.cpp` (Telugu and English, mixed and romanised spellings).
 - Meaning: `sve_embed.cpp` holds the vector maths, rank fusion and format. EmbeddingGemma, a second CPU-only model, cut to 256 dimensions. With no embedder loaded, search is keyword order only.

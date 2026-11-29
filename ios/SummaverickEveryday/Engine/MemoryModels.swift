@@ -357,3 +357,126 @@ struct RelationEdit: Encodable, Equatable {
     var text: String? = nil
     var who: String? = nil
 }
+
+// MARK: the recording's decision map (sve_claims_json)
+
+/// A passage that says a map item: where it starts and the words.
+struct ClaimSpan: Decodable, Hashable {
+    var startSec: Int
+    var quote: String
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        startSec = c.lenient(.start_sec) ?? 0
+        quote = c.lenient(.quote) ?? ""
+    }
+    enum CodingKeys: String, CodingKey { case start_sec, quote }
+}
+
+/// One item of a recording's decision map: a topic, decision, action, open question, concept, example or exception.
+struct ClaimNode: Decodable, Identifiable, Hashable {
+    /// What an item replaced (the speaker corrected it), oldest first.
+    struct Earlier: Decodable, Hashable {
+        var label: String
+        var date: String
+        var owner: String
+        var evidence: [ClaimSpan]
+        init(from d: Decoder) throws {
+            let c = try d.container(keyedBy: CodingKeys.self)
+            label = c.lenient(.label) ?? ""; date = c.lenient(.date) ?? ""; owner = c.lenient(.owner) ?? ""
+            evidence = c.lenient(.evidence) ?? []
+        }
+        enum CodingKeys: String, CodingKey { case label, date, owner, evidence }
+    }
+    var key: String
+    /// topic | person | decision | action | concept | example | exception | question | idea
+    var kind: String
+    var label: String
+    var owner: String
+    var date: String
+    var condition: String
+    /// stated | conditional | tentative | question
+    var modality: String
+    /// pending | open | decided | done | ""
+    var status: String
+    /// supported | unchecked (contradicted items never reach the view)
+    var verify: String
+    var corrected: Bool
+    /// "Pending", "If finance approves", "Tentative", "Not checked", "You corrected this", joined by " · ".
+    var statusText: String
+    var evidence: [ClaimSpan]
+    var history: [Earlier]
+    var id: String { key }
+    var isDecision: Bool { kind == "decision" }
+    var isConditional: Bool { modality == "conditional" }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        key = c.lenient(.key) ?? ""; kind = c.lenient(.kind) ?? "idea"; label = c.lenient(.label) ?? ""
+        owner = c.lenient(.owner) ?? ""; date = c.lenient(.date) ?? ""; condition = c.lenient(.condition) ?? ""
+        modality = c.lenient(.modality) ?? "stated"; status = c.lenient(.status) ?? ""; verify = c.lenient(.verify) ?? "unchecked"
+        corrected = c.lenient(.corrected) ?? false; statusText = c.lenient(.status_text) ?? ""
+        evidence = c.lenient(.evidence) ?? []; history = c.lenient(.history) ?? []
+    }
+    enum CodingKeys: String, CodingKey {
+        case key, kind, label, owner, date, condition, modality, status, verify, corrected, status_text, evidence, history
+    }
+}
+
+/// A link between two items: a short verb, dashed when conditional, with the passages that say it.
+struct ClaimEdge: Decodable, Identifiable, Hashable {
+    var from: String
+    var to: String
+    /// assigned_to | requires | if_yes | if_no | leads_to | explains | example_of | exception_to | depends_on | about |
+    /// part_of | disputed
+    var relation: String
+    var label: String
+    var dashed: Bool
+    var verify: String
+    var disputed: Bool
+    var evidence: [ClaimSpan]
+    var id: String { from + ">" + relation + ">" + to }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        from = c.lenient(.from) ?? ""; to = c.lenient(.to) ?? ""; relation = c.lenient(.relation) ?? ""
+        label = c.lenient(.label) ?? ""; dashed = c.lenient(.dashed) ?? false; verify = c.lenient(.verify) ?? "unchecked"
+        disputed = c.lenient(.disputed) ?? false; evidence = c.lenient(.evidence) ?? []
+    }
+    enum CodingKeys: String, CodingKey { case from, to, relation, label, dashed, verify, disputed, evidence }
+}
+
+/// A recording's decision map as its screen draws it.
+struct ClaimMap: Decodable, Equatable {
+    var nodes: [ClaimNode]
+    var edges: [ClaimEdge]
+    var root: String
+    var unchecked: Int
+    /// none (never built) | due (out of date or waiting for a check; still drawn) | ready
+    var state: String
+    var revision: Int
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        nodes = c.lenient(.nodes) ?? []; edges = c.lenient(.edges) ?? []; root = c.lenient(.root) ?? ""
+        unchecked = c.lenient(.unchecked) ?? 0; state = c.lenient(.state) ?? "none"; revision = c.lenient(.revision) ?? 0
+    }
+    enum CodingKeys: String, CodingKey { case nodes, edges, root, unchecked, state, revision }
+    func node(_ key: String) -> ClaimNode? { nodes.first { $0.key == key } }
+    func edges(of key: String) -> [ClaimEdge] { edges.filter { $0.from == key || $0.to == key } }
+}
+
+/// What a map build or recheck did (sve_claims_build).
+struct ClaimsBuildResult: Decodable {
+    var ok: Bool
+    var stale: Bool
+    var cancelled: Bool
+    var mode: String
+    var shown: Int
+    var unchecked: Int
+    var judgeCalls: Int
+    var unjudged: Int
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        ok = c.lenient(.ok) ?? false; stale = c.lenient(.stale) ?? false; cancelled = c.lenient(.cancelled) ?? false
+        mode = c.lenient(.mode) ?? ""; shown = c.lenient(.shown) ?? 0; unchecked = c.lenient(.unchecked) ?? 0
+        judgeCalls = c.lenient(.judge_calls) ?? 0; unjudged = c.lenient(.unjudged) ?? 0
+    }
+    enum CodingKeys: String, CodingKey { case ok, stale, cancelled, mode, shown, unchecked, judge_calls, unjudged }
+}
