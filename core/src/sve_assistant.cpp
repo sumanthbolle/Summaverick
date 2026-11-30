@@ -452,6 +452,7 @@ int sve_extract(sve_ctx *ctx, int64_t note_id, sve_progress_cb cb, void *user) {
         sve::Llm &llm = *ctx->llm;
         auto note = st.get(note_id);
         if (!note) return -1;
+        if (!st.ai_allowed(note_id)) return 0;  // diary only: AI never reads it
         json pieces = st.pieces(note_id);
         if (pieces.empty() && note->transcript) {  // older notes without pieces: no exact times
             for (const auto &part : sve::split_text(*note->transcript, 1200))
@@ -1415,7 +1416,7 @@ char *sve_insight_generate(sve_ctx *ctx, int64_t note_id, sve_progress_cb cb, vo
         sve::Store &st = *ctx->store;
         const std::string today = today_iso();
         if (st.setting_get("insight.last_date").value_or("") == today) return dup("null");
-        auto notes = st.list("", 10);
+        auto notes = st.list("", 10, true);
         if (notes.empty()) return dup("null");
         std::string material = "Recent recordings (newest first):\n";
         for (const auto &n : notes) material += "- " + n.title + ": " + sve::truncate_utf8(n.preview, 400) + "\n";

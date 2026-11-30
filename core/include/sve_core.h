@@ -185,6 +185,30 @@ char *sve_note_get_json(sve_ctx *ctx, int64_t id);
  * query may be NULL/empty (all notes) or a full‑text query matched against title, transcript and outputs. */
 char *sve_notes_list_json(sve_ctx *ctx, const char *query, int limit);
 
+/* ---- diary: written entries next to recordings ----------------------- */
+
+/* A written entry (Store::create_entry): {"title","body","entry_day":"YYYY-MM-DD","entry_tz","lang","ai_access":bool,
+ * "draft_key"}. ai_access defaults to false (diary only: never read by Ask, maps, memories or reflections). The draft
+ * named by draft_key is removed in the same transaction. Returns the new id, or -1 (empty body, bad day, error). */
+int64_t sve_diary_create(sve_ctx *ctx, const char *entry_json);
+/* Any of {"title","body","entry_day","entry_tz","bookmarked","ai_access","draft_key"} (Store::update_entry): body and
+ * ai_access for written entries only. AI access off removes what AI made from the entry at once. 0 ok, -1 nothing
+ * changed. */
+int sve_diary_update(sve_ctx *ctx, int64_t id, const char *fields_json);
+/* {id,title,lang,capture,entry_day,entry_tz,created_at,updated_at,duration_seconds,has_audio,bookmarked,ai_access,
+ * revision,body}, or NULL for a missing note. */
+char *sve_diary_entry_json(sve_ctx *ctx, int64_t id);
+/* Every entry, newest day first: filter {"query","day","from_day","to_day","bookmarked","limit"}. Rows as
+ * sve_diary_entry_json with "preview" in place of "body". */
+char *sve_diary_list_json(sve_ctx *ctx, const char *filter_json);
+/* [{"day","entries","bookmarked"}] for days in [from_day, to_day] with an entry. */
+char *sve_diary_days_json(sve_ctx *ctx, const char *from_day, const char *to_day);
+/* Drafts: key "new" or "note.<id>"; {"note_id","title","body","entry_day","ai_access"}. A put with an empty title and
+ * body deletes the draft. get returns NULL when there is none. */
+int   sve_draft_put(sve_ctx *ctx, const char *key, const char *draft_json);
+char *sve_draft_get_json(sve_ctx *ctx, const char *key);
+int   sve_draft_delete(sve_ctx *ctx, const char *key);
+
 /* Retention: returns a JSON array of {"id":…, "audio_path":"…"} for notes whose audio is older
  * than max_age_days. The host deletes the files, then calls sve_note_clear_audio for each. */
 char *sve_notes_audio_older_than_json(sve_ctx *ctx, int max_age_days);

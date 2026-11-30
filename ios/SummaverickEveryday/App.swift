@@ -54,6 +54,10 @@ struct SummaverickEverydayApp: App {
                     LockScreen()
                         .transition(.opacity)
                 }
+                // The app switcher's snapshot (and Control Center over the app) shows no entry.
+                if scenePhase != .active && !lock.isLocked {
+                    PrivacyCover()
+                }
             }
             .tint(Theme.accent)
             .foregroundStyle(Theme.text, Theme.secondary, Theme.secondary)
@@ -116,6 +120,9 @@ final class AppSettings {
     var retentionDays: Int { didSet { d.set(retentionDays, forKey: "retentionDays") } }
     var requireUnlock: Bool { didSet { d.set(requireUnlock, forKey: "requireUnlock") } }
     var consentAcknowledged: Bool { didSet { d.set(consentAcknowledged, forKey: "consentAck") } }
+    /// New diary entries: false is Diary only (never read by Ask or reflections), true includes them. Diary only
+    /// until the person chooses otherwise; each entry can differ.
+    var diaryIncludesAI: Bool { didSet { d.set(diaryIncludesAI, forKey: "diaryIncludesAI") } }
     /// Language the summary, notes and questions are written in (the model hears any spoken language).
     var notesLanguage: String { didSet { d.set(notesLanguage, forKey: "notesLang") } }
     /// Stop when quiet: minutes without voice after which a recording stops by itself; 0 is Off. Read when a
@@ -128,6 +135,7 @@ final class AppSettings {
         retentionDays = d.object(forKey: "retentionDays") as? Int ?? 7
         requireUnlock = d.bool(forKey: "requireUnlock")
         consentAcknowledged = d.bool(forKey: "consentAck")
+        diaryIncludesAI = d.bool(forKey: "diaryIncludesAI")
         notesLanguage = d.string(forKey: "notesLang") ?? "en"
         let quiet = d.object(forKey: "quietStopMinutes") as? Int ?? QuietStop.defaultMinutes
         quietStopMinutes = QuietStop.choices.contains(quiet) ? quiet : QuietStop.defaultMinutes

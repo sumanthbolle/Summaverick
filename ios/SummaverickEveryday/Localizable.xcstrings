@@ -5,6 +5,16 @@
       "comment" : "Brand name",
       "shouldTranslate" : false
     },
+    "%@, %lld entries" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, %2$lld ఎంట్రీలు"
+          }
+        }
+      }
+    },
     "%lld items could not be checked against the recording. They are marked Not checked." : {
       "localizations" : {
         "te" : {
@@ -25,6 +35,16 @@
         }
       }
     },
+    "A few words are enough. Entries stay on this phone." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "కొన్ని మాటలు చాలు. ఎంట్రీలు ఈ ఫోన్‌లోనే ఉంటాయి."
+          }
+        }
+      }
+    },
     "About: %@" : {
       "localizations" : {
         "te" : {
@@ -35,12 +55,92 @@
         }
       }
     },
+    "All entries" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "అన్ని ఎంట్రీలు"
+          }
+        }
+      }
+    },
+    "Ask and reflections can read this entry, on this phone only." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask మరియు రిఫ్లెక్షన్స్ ఈ ఎంట్రీని చదవగలవు, ఈ ఫోన్‌లో మాత్రమే."
+          }
+        }
+      }
+    },
+    "Ask and reflections stop reading it now, and what they made from it is removed. You can still find it by browsing and search." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask మరియు రిఫ్లెక్షన్స్ ఇప్పుడే దీన్ని చదవడం ఆపేస్తాయి, దీని నుంచి తయారైనవి తొలగిపోతాయి. చూస్తూ లేదా వెతికి మీరు దీన్ని ఇంకా కనుగొనవచ్చు."
+          }
+        }
+      }
+    },
     "Ask without this item" : {
       "localizations" : {
         "te" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "ఈ అంశం లేకుండా అడగండి"
+          }
+        }
+      }
+    },
+    "Bookmark" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "బుక్‌మార్క్"
+          }
+        }
+      }
+    },
+    "Bookmark an entry to find it here." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఇక్కడ కనిపించాలంటే ఒక ఎంట్రీని బుక్‌మార్క్ చేయండి."
+          }
+        }
+      }
+    },
+    "Bookmarked" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "బుక్‌మార్క్ చేశారు"
+          }
+        }
+      }
+    },
+    "Change day" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "రోజు మార్చండి"
+          }
+        }
+      }
+    },
+    "Close" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "మూసివేయండి"
           }
         }
       }
@@ -65,6 +165,156 @@
         }
       }
     },
+    "Continue writing" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "రాయడం కొనసాగించండి"
+          }
+        }
+      }
+    },
+    "Day" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "రోజు"
+          }
+        }
+      }
+    },
+    "Delete entry" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఎంట్రీని తొలగించండి"
+          }
+        }
+      }
+    },
+    "Delete this entry?" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఈ ఎంట్రీని తొలగించాలా?"
+          }
+        }
+      }
+    },
+    "Diary" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "డైరీ"
+          }
+        }
+      }
+    },
+    "Diary only" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "డైరీలో మాత్రమే"
+          }
+        }
+      }
+    },
+    "Diary only. Ask and reflections never read this entry." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "డైరీలో మాత్రమే. Ask మరియు రిఫ్లెక్షన్స్ ఈ ఎంట్రీని ఎప్పుడూ చదవవు."
+          }
+        }
+      }
+    },
+    "Diary only: you find an entry by browsing and search; Ask and reflections never read it. You can change this for each entry." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "డైరీలో మాత్రమే: చూస్తూ లేదా వెతికి మీరు ఎంట్రీని కనుగొంటారు; Ask మరియు రిఫ్లెక్షన్స్ దాన్ని ఎప్పుడూ చదవవు. ప్రతి ఎంట్రీకి దీన్ని మార్చవచ్చు."
+          }
+        }
+      }
+    },
+    "Discard" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "వదిలేయండి"
+          }
+        }
+      }
+    },
+    "Discard these words?" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఈ మాటలను వదిలేయాలా?"
+          }
+        }
+      }
+    },
+    "Draft saved on this phone" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "డ్రాఫ్ట్ ఈ ఫోన్‌లో సేవ్ అయింది"
+          }
+        }
+      }
+    },
+    "Earlier" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఇంతకుముందు"
+          }
+        }
+      }
+    },
+    "Edit entry" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఎంట్రీని మార్చండి"
+          }
+        }
+      }
+    },
+    "Edited %@" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@న మార్చారు"
+          }
+        }
+      }
+    },
+    "Entry" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఎంట్రీ"
+          }
+        }
+      }
+    },
     "Example" : {
       "localizations" : {
         "te" : {
@@ -85,12 +335,142 @@
         }
       }
     },
+    "Has audio" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఆడియో ఉంది"
+          }
+        }
+      }
+    },
+    "I couldn't keep a draft. Save to keep your words." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "డ్రాఫ్ట్ ఉంచలేకపోయాను. మీ మాటలు ఉండాలంటే సేవ్ చేయండి."
+          }
+        }
+      }
+    },
+    "I couldn't open your diary." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "మీ డైరీని తెరవలేకపోయాను."
+          }
+        }
+      }
+    },
+    "I couldn't save this. Your words are kept as a draft." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "దీన్ని సేవ్ చేయలేకపోయాను. మీ మాటలు డ్రాఫ్ట్‌గా ఉన్నాయి."
+          }
+        }
+      }
+    },
+    "Include in Ask & reflections" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask & రిఫ్లెక్షన్స్‌లో చేర్చండి"
+          }
+        }
+      }
+    },
+    "Its words, any unsaved draft and its place in search go from this phone. Copies you exported stay where you put them." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "దీని మాటలు, సేవ్ చేయని డ్రాఫ్ట్, వెతుకులాటలో దీని చోటు ఈ ఫోన్ నుంచి పోతాయి. మీరు ఎక్స్‌పోర్ట్ చేసిన కాపీలు మీరు పెట్టిన చోటే ఉంటాయి."
+          }
+        }
+      }
+    },
+    "Jump to a day" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఒక రోజుకు వెళ్లండి"
+          }
+        }
+      }
+    },
+    "Keep this entry in your diary only?" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఈ ఎంట్రీని మీ డైరీలో మాత్రమే ఉంచాలా?"
+          }
+        }
+      }
+    },
+    "Keep writing" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "రాస్తూ ఉండండి"
+          }
+        }
+      }
+    },
     "List" : {
       "localizations" : {
         "te" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "జాబితా"
+          }
+        }
+      }
+    },
+    "New diary entries" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "కొత్త డైరీ ఎంట్రీలు"
+          }
+        }
+      }
+    },
+    "New entry" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "కొత్త ఎంట్రీ"
+          }
+        }
+      }
+    },
+    "Next month" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "తర్వాతి నెల"
+          }
+        }
+      }
+    },
+    "No bookmarks yet" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఇంకా బుక్‌మార్క్‌లు లేవు"
           }
         }
       }
@@ -105,12 +485,32 @@
         }
       }
     },
+    "Not saved to your diary yet" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఇంకా మీ డైరీలో సేవ్ కాలేదు"
+          }
+        }
+      }
+    },
     "Nothing to map in this recording yet: no decisions, actions or open questions were found." : {
       "localizations" : {
         "te" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "ఈ రికార్డింగ్‌లో మ్యాప్ చేయడానికి ఇంకా ఏమీ లేదు: నిర్ణయాలు, పనులు లేదా తేలని ప్రశ్నలు కనిపించలేదు."
+          }
+        }
+      }
+    },
+    "Only you can find this entry, by browsing and search. Ask and reflections never read it." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "చూస్తూ లేదా వెతికి మీరు మాత్రమే ఈ ఎంట్రీని కనుగొనగలరు. Ask మరియు రిఫ్లెక్షన్స్ దీన్ని ఎప్పుడూ చదవవు."
           }
         }
       }
@@ -125,12 +525,72 @@
         }
       }
     },
+    "Previous month" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "క్రితం నెల"
+          }
+        }
+      }
+    },
     "Previously %@" : {
       "localizations" : {
         "te" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "ఇంతకు ముందు %@"
+          }
+        }
+      }
+    },
+    "Remove bookmark" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "బుక్‌మార్క్ తీసేయండి"
+          }
+        }
+      }
+    },
+    "Saved" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "సేవ్ అయింది"
+          }
+        }
+      }
+    },
+    "Search your diary" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "మీ డైరీలో వెతకండి"
+          }
+        }
+      }
+    },
+    "Show bookmarks only" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "బుక్‌మార్క్‌లు మాత్రమే చూపించండి"
+          }
+        }
+      }
+    },
+    "Show every entry" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "అన్ని ఎంట్రీలు చూపించండి"
           }
         }
       }
@@ -165,6 +625,26 @@
         }
       }
     },
+    "This entry was deleted." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఈ ఎంట్రీ తొలగించబడింది."
+          }
+        }
+      }
+    },
+    "Title (optional)" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "శీర్షిక (ఐచ్ఛికం)"
+          }
+        }
+      }
+    },
     "Topic" : {
       "localizations" : {
         "te" : {
@@ -191,6 +671,106 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "నిర్ణయాల మ్యాప్ గీయడం"
+          }
+        }
+      }
+    },
+    "Unsaved entry" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "సేవ్ చేయని ఎంట్రీ"
+          }
+        }
+      }
+    },
+    "Untitled entry" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "శీర్షిక లేని ఎంట్రీ"
+          }
+        }
+      }
+    },
+    "What happened today?" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఈ రోజు ఏం జరిగింది?"
+          }
+        }
+      }
+    },
+    "Who can read it" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఎవరు చదవగలరు"
+          }
+        }
+      }
+    },
+    "Write" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "రాయండి"
+          }
+        }
+      }
+    },
+    "Write a few words, or record a thought." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "కొన్ని మాటలు రాయండి, లేదా ఒక ఆలోచనను రికార్డ్ చేయండి."
+          }
+        }
+      }
+    },
+    "Write your first entry" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "మీ మొదటి ఎంట్రీ రాయండి"
+          }
+        }
+      }
+    },
+    "Your diary is empty" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "మీ డైరీ ఖాళీగా ఉంది"
+          }
+        }
+      }
+    },
+    "Your diary, recordings and chats are left out of iCloud and computer backups. If this phone is lost or erased, they are gone with it." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "మీ డైరీ, రికార్డింగ్‌లు, చాట్‌లు iCloud మరియు కంప్యూటర్ బ్యాకప్‌లలో చేరవు. ఈ ఫోన్ పోయినా లేదా చెరిపేసినా, అవి దానితోనే పోతాయి."
+          }
+        }
+      }
+    },
+    "Your unsaved words are back." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "సేవ్ చేయని మీ మాటలు తిరిగి వచ్చాయి."
           }
         }
       }

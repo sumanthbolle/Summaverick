@@ -116,6 +116,13 @@ struct SettingsView: View {
                     Toggle("Require Face ID / passcode to open", isOn: $settings.requireUnlock)
                         .tint(Theme.toggleOn)
                         .disabled(!AppLock.isAvailable)
+                    Picker("New diary entries", selection: $settings.diaryIncludesAI) {
+                        Text("Diary only").tag(false)
+                        Text("Include in Ask & reflections").tag(true)
+                    }
+                    .frame(minHeight: 44)
+                    Text("Diary only: you find an entry by browsing and search; Ask and reflections never read it. You can change this for each entry.")
+                        .font(.footnote).foregroundStyle(Theme.secondary)
                     Toggle("Show recording reminder", isOn: Binding(get: { !settings.consentAcknowledged }, set: { settings.consentAcknowledged = !$0 }))
                         .tint(Theme.toggleOn)
                     Link(destination: PrivacyPolicy.url) {
@@ -123,6 +130,8 @@ struct SettingsView: View {
                     }
                     .frame(minHeight: 44)
                     Text("Summaverick has no account, no analytics and no server. The only network use is downloading Summaverick's language pack.")
+                        .font(.footnote).foregroundStyle(Theme.secondary)
+                    Text("Your diary, recordings and chats are left out of iCloud and computer backups. If this phone is lost or erased, they are gone with it.")
                         .font(.footnote).foregroundStyle(Theme.secondary)
                 }
                 .listRowBackground(Theme.formRow)
@@ -238,6 +247,7 @@ struct SettingsView: View {
                    !AudioRecorder.removeAudio(atPath: p) { continue }
                 await engine.deleteNote(n.id)
             }
+            await engine.deleteDraft(key: "new")   // an edit's draft goes with its note; a new entry's has none
             // Success means no note left and no file left in the recordings folder (also files no note pointed to).
             var ok = await engine.notes(limit: 1).isEmpty
             if !AudioRecorder.removeAllRecordings() { ok = false }

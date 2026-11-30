@@ -3581,6 +3581,8 @@ enum PiecesBackfill {
         for n in await engine.notes(limit: 10_000) {
             guard await engine.pieces(n.id).isEmpty, let note = await engine.note(n.id),
                   let t = note.transcript else { continue }
+            // A written entry's passages come from the core, and only with AI access (Store::update_entry).
+            if await engine.diaryEntry(n.id)?.isWritten != false { continue }
             let ps = pieces(transcript: t, durationSeconds: note.duration_seconds)
             guard !ps.isEmpty else { continue }
             if await engine.setPieces(n.id, ps) { any = true } else { allOK = false }

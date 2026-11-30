@@ -59,6 +59,17 @@ struct LockScreen: View {
     }
 }
 
+/// What the app switcher shows instead of the screen: the name, no content.
+struct PrivacyCover: View {
+    var body: some View {
+        ZStack {
+            Theme.background.ignoresSafeArea()
+            Image(systemName: "lock.fill").font(.largeTitle).foregroundStyle(Theme.secondary)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 /// Notes, recordings, transcript checkpoints, chats and the activity log stay on this phone: their folders are
 /// excluded from iCloud and computer backups. A folder's exclusion covers everything in it, including files written
 /// later (the database's -wal/-shm, new recordings). Runs at every launch, so installs from before this rule are

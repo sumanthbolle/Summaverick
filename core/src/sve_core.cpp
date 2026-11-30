@@ -814,7 +814,7 @@ char *sve_claims_build(sve_ctx *ctx, int64_t note_id, sve_progress_cb cb, void *
         if (!ctx || (!ctx->llm && !stand_in)) return nullptr;
         sve::Store &st = *ctx->store;
         auto note = st.get(note_id);
-        if (!note) return nullptr;
+        if (!note || !st.ai_allowed(note_id)) return nullptr;  // diary only: AI never reads it
         using sve::json;
         using sve::jint;
         using sve::jstr;
@@ -1698,6 +1698,61 @@ int sve_note_set_audio_path(sve_ctx *ctx, int64_t id, const char *audio_path) {
     return ctx && audio_path && *audio_path && ctx->store->set_text_column(id, "audio_path", audio_path) ? 0 : -1;
 }
 int sve_note_clear_transcript(sve_ctx *ctx, int64_t id) { return ctx && ctx->store->clear_transcript(id) ? 0 : -1; }
+
+// diary ------------------------------------------------------------------------
+
+static sve::json parse_obj(const char *j) {
+    if (!j) return sve::json::object();
+    sve::json v = sve::json::parse(j, nullptr, false);
+    return v.is_object() ? v : sve::json::object();
+}
+static char *dump_or_null(const sve::json &v) {
+    return v.is_null() ? nullptr : dup_str(v.dump(-1, ' ', false, sve::json::error_handler_t::replace));
+}
+
+int64_t sve_diary_create(sve_ctx *ctx, const char *entry_json) {
+    try {
+        if (!ctx) return -1;
+        const int64_t id = ctx->store->create_entry(parse_obj(entry_json));
+        if (id < 0) sve_logf(1, "diary create: %s", ctx->store->last_error().c_str());
+        return id;
+    } catch (...) { return -1; }
+}
+
+int sve_diary_update(sve_ctx *ctx, int64_t id, const char *fields_json) {
+    try {
+        if (!ctx) return -1;
+        if (ctx->store->update_entry(id, parse_obj(fields_json))) return 0;
+        sve_logf(1, "diary update: %s", ctx->store->last_error().c_str());
+        return -1;
+    } catch (...) { return -1; }
+}
+
+char *sve_diary_entry_json(sve_ctx *ctx, int64_t id) {
+    try { return ctx ? dump_or_null(ctx->store->diary_entry(id)) : nullptr; } catch (...) { return nullptr; }
+}
+
+char *sve_diary_list_json(sve_ctx *ctx, const char *filter_json) {
+    try { return ctx ? dump_or_null(ctx->store->diary_list(parse_obj(filter_json))) : nullptr; } catch (...) { return nullptr; }
+}
+
+char *sve_diary_days_json(sve_ctx *ctx, const char *from_day, const char *to_day) {
+    try {
+        return ctx && from_day && to_day ? dump_or_null(ctx->store->diary_days(from_day, to_day)) : nullptr;
+    } catch (...) { return nullptr; }
+}
+
+int sve_draft_put(sve_ctx *ctx, const char *key, const char *draft_json) {
+    try { return ctx && key && ctx->store->draft_put(key, parse_obj(draft_json)) ? 0 : -1; } catch (...) { return -1; }
+}
+
+char *sve_draft_get_json(sve_ctx *ctx, const char *key) {
+    try { return ctx && key ? dump_or_null(ctx->store->draft_get(key)) : nullptr; } catch (...) { return nullptr; }
+}
+
+int sve_draft_delete(sve_ctx *ctx, const char *key) {
+    try { return ctx && key && ctx->store->draft_delete(key) ? 0 : -1; } catch (...) { return -1; }
+}
 
 static void json_opt(std::string &o, const char *key, const std::optional<std::string> &v) {
     o += "\"";

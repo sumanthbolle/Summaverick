@@ -111,7 +111,8 @@ SQLite file in Application Support, schema in `core/src/sve_store.cpp`. Full-tex
 
 | Table | Purpose |
 |---|---|
-| `notes` (+ `notes_fts`) | One row per recording: title, lang, duration, audio path, transcript, short summary, detailed notes, revision questions |
+| `notes` (+ `notes_fts`) | One row per diary entry: a recording (title, lang, duration, audio path, transcript, short summary, detailed notes, revision questions) or a written entry (`capture='text'`, its words in `transcript`). Every entry has `entry_day` (the chosen calendar day, a date only, so a time-zone change never moves it), `entry_tz`, `created_at` (the instant it was saved), `updated_at`, `revision`, `bookmarked` and `ai_access` (0: diary only) |
+| `drafts` | A written entry being typed, kept as it is typed (key `new`, or `note.<id>` for an edit, deleted with its note). Never read by the diary list, search or Ask |
 | `settings` | Key/value settings kept by the core |
 | `transcript_pieces` (+ `pieces_fts`) | The ~28 s pieces with start time, for search and "play from here" |
 | `sections` | Per-note section ranges and each section's summary JSON |
@@ -142,6 +143,23 @@ Files on disk:
 | Sidecar `<audio>.live.json` | Next to each recording, removed with it |
 | Models and `.resume` files | `ModelManager.modelsDirectory`; `gemma-4-E4B-it-Q4_K_M.gguf`, `mmproj-gemma-4-E4B-it-Q8_0.gguf`; excluded from iCloud backup |
 | Chat history | `Engine/ChatStore.swift` |
+
+### Diary entries and AI access
+
+Today leads with the date, Write and the diary (today's entries, the three before, All entries). The composer
+(`DiaryComposer`, Today) writes a draft 0.4 s after each edit and at once when the app leaves the front; "Draft saved"
+shows only after that write. Save creates the entry and removes the draft in one transaction
+(`Store::create_entry` / `update_entry`). `NoteDetailView` opens a written entry on its words (`DiaryEntryView`) and a
+recording on its notes (`RecordingDetailView`), decided before either loads.
+
+New written entries are **Diary only** unless the person chose otherwise (Settings, or per entry). A diary-only entry
+has no passages and is left out of every AI read in the core: `note_summaries`, `search_pieces(_between)`,
+`search_piece_refs`, `embed_pending`, `claims_due`, `list(…, ai_only)` (insights, recent context), `sve_extract` and
+`sve_claims_build`. Switching an entry to Diary only removes what AI made from it in the same transaction
+(`Store::drop_derived`: passages and vectors, sections, memories it is the only source of, its decision map,
+relations, topic links, pending cards, insights). With AI access its paragraphs become passages (`start_sec` 0).
+Recordings keep AI access; their words and access are not edited from the diary. The app switcher shows
+`PrivacyCover` while the app is not active.
 
 ## 5. Second brain, knowledge graph and Ask
 
