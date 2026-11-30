@@ -1531,7 +1531,7 @@ json Store::memory_sections_done(int64_t note_id) {
 
 json Store::notes_needing_memories(int limit) {
     json out = json::array();
-    for (const auto &r : query_rows("SELECT n.id AS id FROM notes n WHERE EXISTS (SELECT 1 FROM sections s WHERE s.note_id=n.id "
+    for (const auto &r : query_rows("SELECT n.id AS id FROM notes n WHERE n.ai_access=1 AND EXISTS (SELECT 1 FROM sections s WHERE s.note_id=n.id "
                                     "AND NOT EXISTS (SELECT 1 FROM memory_progress p WHERE p.note_id=s.note_id AND p.section_idx=s.idx)) "
                                     "ORDER BY n.created_at DESC, n.id DESC LIMIT ?", {limit}))
         out.push_back(r["id"]);
@@ -2089,19 +2089,23 @@ json Store::diary_pieces(const std::string &body) {
     return out;
 }
 
-// What AI work made from a note: its passages and their vectors, sections and their outputs, memories it is the
+// What AI work made from a note: a written entry's passages, every passage's vector, sections and their outputs, memories it is the
 // only source of, its decision map, people and topic links, relationships and cards waiting for a Yes. The note,
 // its words, tasks and reminders already accepted stay. No transaction of its own.
 bool Store::drop_derived(int64_t note_id) {
     static const char *kSql[] = {
         "DELETE FROM embeddings WHERE kind='piece' AND ref IN (SELECT rowid FROM transcript_pieces WHERE note_id=?)",
-        "DELETE FROM transcript_pieces WHERE note_id=?", "DELETE FROM section_outputs WHERE note_id=?",
+        // A written entry's passages were made for AI from its words; a recording's are its transcript and stay.
+        "DELETE FROM transcript_pieces WHERE note_id=? AND EXISTS (SELECT 1 FROM notes WHERE notes.id=transcript_pieces.note_id AND notes.capture='text')",
+        "DELETE FROM section_outputs WHERE note_id=?",
         "DELETE FROM step_attempts WHERE note_id=?", "DELETE FROM sections WHERE note_id=?",
         "DELETE FROM memory_progress WHERE note_id=?", "DELETE FROM memory_sources WHERE note_id=?",
         "DELETE FROM claim_evidence WHERE note_id=?", "DELETE FROM claim_edges WHERE note_id=?",
         "DELETE FROM claim_nodes WHERE note_id=?", "DELETE FROM claim_state WHERE note_id=?",
         "DELETE FROM relations WHERE note_id=?", "DELETE FROM note_topics WHERE note_id=?",
-        "DELETE FROM suggestions WHERE note_id=? AND status='pending'", "DELETE FROM insights WHERE note_id=?"};
+        "DELETE FROM suggestions WHERE note_id=? AND status='pending'", "DELETE FROM insights WHERE note_id=?",
+        // A recording's summary, notes and questions were written by the model; its words (transcript, passages) stay.
+        "UPDATE notes SET short_summary=NULL, detailed_notes=NULL, revision_questions=NULL WHERE id=?"};
     for (const char *q : kSql) if (!run(q, {note_id})) return false;
     return run("DELETE FROM settings WHERE key=?", {"extracted." + std::to_string(note_id)});
 }
@@ -2176,7 +2180,6 @@ bool Store::update_entry(int64_t id, const json &f) {
         return fail("");
     bool ai = was_ai;
     if (f.contains("ai_access")) {
-        if (!text) return fail("AI access is set per written entry here");
         ai = bget(f, "ai_access", false);
         if (!run("UPDATE notes SET ai_access=? WHERE id=?", {ai ? 1 : 0, id})) return fail("");
     }

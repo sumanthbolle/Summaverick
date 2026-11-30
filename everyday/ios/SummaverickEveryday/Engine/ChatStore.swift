@@ -139,8 +139,9 @@ final class ChatStore {
         }
     }
 
-    /// A note deleted: its words leave the chats. Every turn citing it goes, every unfinished turn that may hold its
-    /// words (an answer in flight then finds its turn gone: update, setKind and isWriting drop what comes late), and a
+    /// A note deleted or withdrawn from AI: its words leave the chats. In each chat the first turn citing it, or an
+    /// unfinished turn that may hold its words, goes with every turn after it (ChatKeep.withoutNote; an answer in
+    /// flight then finds its turn gone: update, setKind and isWriting drop what comes late), and a
     /// chat left with no turns; on disk now.
     func forget(noteID id: Int64) {
         forgotten.insert(id)

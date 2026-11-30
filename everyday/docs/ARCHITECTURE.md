@@ -161,8 +161,29 @@ relations, topic links, pending cards, insights). With AI access its paragraphs 
 the entry or may hold its words, and drops an answer from it still being written (`ChatStore.forget`), so no earlier
 turn carries its words into a follow-up. Date-scoped recall (`search_pieces_between`, `note_summaries`) dates an entry
 by when it happened (`SVE_OCCURRED_AT`: the save instant while it is on the day it was saved, else noon of its chosen
-day), the same day the diary shows. The diary timeline loads pages of 200 (`after` cursor); a calendar jump loads
-pages until the chosen day is in the list.
+day), the same day the diary shows. Withdrawal removes the first affected turn of a chat and every turn after it
+(`ChatKeep.withoutNote`): a later answer had the earlier turns as its history and may repeat them without a citation.
+The diary timeline loads pages of 200 (`after` cursor); a calendar jump reads the chosen day directly (or the nearest
+older day with an entry) and shows it on its own until Show all.
+
+Recordings have the same choice. A Diary-only recording is still written down on the phone (its transcript is the
+entry, to read, play and search), but gets no summary, notes, questions, memories, cards, check, map or Ask:
+`generateOutputs` returns at once, `Note.outputsDone` counts it as finished for every queue, and the core's per-note
+model calls (`sve_memories_from_section`, `sve_generate_from_sections`, `sve_section_output(s_pair)`,
+`sve_verify_note`, `sve_title_from_sections`) refuse it. Switching a recording to Diary only also clears its summary,
+notes and questions; its transcript passages stay. Switching it back writes the notes again (`tryAgain`).
+
+### Import
+
+Today: "Import a recording or text" (Files picker), and "Open in Summaverick" from other apps (`CFBundleDocumentTypes`
+for `public.audio`, `public.plain-text`, Markdown; `onOpenURL`). `DiaryImport.prepare` copies the file into the app's
+temporary folder (an Inbox copy handed over by another app is removed once read), hashes it and reads a preview.
+`ImportSheet` sets the title (the file name), the day (today; the file's date is offered, never taken) and who can
+read it, and offers the earlier entry when the same file (SHA-256, setting `import.sha.<hex>`) was imported before.
+Text becomes a written entry, word for word. Audio is converted (`DiaryImport.convert`, any format AVFoundation reads)
+to the 16 kHz mono 16-bit WAV the recorder writes, via `<name>.part.wav` moved into place when complete, after a free
+space check; it becomes a recording on the chosen day and is queued (`processWaitingNotes`). A failure names its
+recovery and removes partial files; the original stays where it was.
 Recordings keep AI access; their words and access are not edited from the diary. The app switcher shows
 `PrivacyCover` while the app is not active.
 

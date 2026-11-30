@@ -199,6 +199,11 @@ struct RecordingDetailView: View {
     let startAt: Int?
 
     @State private var note: Note?
+    /// Its diary row: day, bookmark, who can read it.
+    @State private var entry: DiaryEntry?
+    @State private var confirmAIOff = false
+    @State private var pickingDay = false
+    @State private var day = Date()
     @State private var speed: SpeedRecord?
     @State private var check: NoteCheck.Report?
     /// The outputs are stored and their check has not finished (ProcessingPipeline.checksDue).
@@ -276,7 +281,9 @@ struct RecordingDetailView: View {
     private var isThisNoteBusy: Bool { pipeline.isBusy && pipeline.activeNoteID == noteID }
     /// A regenerate of this note is running: its progress and Stop show under the text.
     private var isRegeneratingHere: Bool { isThisNoteBusy && pipeline.regenerating?.noteID == noteID }
-    private var presenting: Bool { confirmDelete || fixing != nil || shareItem != nil || errorMessage != nil }
+    private var presenting: Bool {
+        confirmDelete || fixing != nil || shareItem != nil || errorMessage != nil || confirmAIOff || pickingDay
+    }
 
     var body: some View {
         Group {
@@ -383,6 +390,15 @@ struct RecordingDetailView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 8))
                     }
 
+                    if let e = entry, !e.allowsAI {
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Label("Diary only. No AI notes; Ask and reflections never read this recording.", systemImage: "lock")
+                                .font(.footnote).foregroundStyle(Theme.secondary)
+                            Spacer(minLength: 0)
+                            Button("Include") { Task { await setAI(true) } }
+                                .buttonStyle(.pill).font(.footnote.weight(.semibold)).frame(minHeight: 44)
+                        }
+                    }
                     Picker("Section", selection: $tab) {
                         ForEach(Tab.allCases) { Text($0.title).accessibilityLabel(Text($0.accessibilityTitle)).tag($0) }
                     }
@@ -459,6 +475,18 @@ struct RecordingDetailView: View {
                         Button { regenerate(nil) } label: { Label("Write it all again", systemImage: "arrow.clockwise") }
                             .disabled(pipeline.isBusy)
                     }
+                    if let e = entry {
+                        Button { Task { await updateEntry(["bookmarked": !e.isBookmarked]) } } label: {
+                            Label(e.isBookmarked ? "Remove bookmark" : "Bookmark", systemImage: e.isBookmarked ? "bookmark.slash" : "bookmark")
+                        }
+                        Button { day = e.day; pickingDay = true } label: { Label("Change day", systemImage: "calendar") }
+                        Picker("Who can read it", selection: Binding(get: { e.allowsAI }, set: { on in
+                            if on { Task { await setAI(true) } } else { confirmAIOff = true }
+                        })) {
+                            Label("Diary only", systemImage: "lock").tag(false)
+                            Label("Include in Ask & reflections", systemImage: "bubble.left.and.bubble.right").tag(true)
+                        }
+                    }
                     Button(role: .destructive) { confirmDelete = true } label: { Label("Delete note", systemImage: "trash") }
                 } label: { Image(systemName: "ellipsis.circle") }
                 .accessibilityLabel(Text("More options"))
@@ -466,6 +494,28 @@ struct RecordingDetailView: View {
         }
         .confirmationDialog("Delete this note and its recording?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { deleteNote() }
+        }
+        .confirmationDialog("Keep this recording in your diary only?", isPresented: $confirmAIOff, titleVisibility: .visible) {
+            Button("Diary only") { Task { await setAI(false) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Its AI notes, memories, cards and map are removed, and Ask stops reading it now. The recording and its words stay, to play and search.")
+        }
+        .sheet(isPresented: $pickingDay) {
+            NavigationStack {
+                DatePicker("Day", selection: $day, in: ...Date(), displayedComponents: .date)
+                    .datePickerStyle(.graphical)
+                    .padding()
+                    .navigationTitle("Change day")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { pickingDay = false } }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Save") { Task { await updateEntry(["entry_day": AssistantFormat.ymd(day)]); pickingDay = false } }
+                        }
+                    }
+            }
+            .presentationDetents([.medium, .large])
         }
         .sheet(item: $shareItem) { ActivityView(items: $0.items) }
         .navigationDestination(item: $openMoment) { NoteDetailView(noteID: $0.noteID, startAt: $0.startSec) }
@@ -599,7 +649,7 @@ struct RecordingDetailView: View {
 
     private var showsRegenerateAll: Bool {
         guard let n = note else { return false }
-        return RegenerateRules.showsRegenerateAll(hasTranscript: hasTranscript, outputs: OutputKind.allCases.map { n.output($0) != nil },
+        return RegenerateRules.showsRegenerateAll(hasTranscript: hasTranscript, outputs: n.outputsDone,
                                                   noteBusy: isThisNoteBusy, aiReady: models.isReady, overnight: pipeline.isOvernight(noteID))
     }
 
@@ -864,6 +914,22 @@ struct RecordingDetailView: View {
 
     // MARK: data
 
+    private func updateEntry(_ fields: [String: Any]) async {
+        if await CoreEngine.shared.updateEntry(noteID, fields) {
+            await load()
+            NotificationCenter.default.post(name: .notesChanged, object: nil)
+            NotificationCenter.default.post(name: .assistantChanged, object: nil)
+        } else {
+            errorMessage = "update"
+        }
+    }
+
+    /// Off: what AI made goes now (the store, and Ask's chats). On: the notes are written again.
+    private func setAI(_ on: Bool) async {
+        await updateEntry(["ai_access": on])
+        if on, entry?.allowsAI == true { await pipeline.tryAgain(noteID: noteID) }
+    }
+
     private func load() async {
         let previous = note
         let n = await CoreEngine.shared.note(noteID)
@@ -881,6 +947,9 @@ struct RecordingDetailView: View {
         if let n, n.detailed_notes == nil || n.revision_questions == nil {
             workLeft = await FinishNowController.work(for: n)
         }
+        entry = await CoreEngine.shared.diaryEntry(noteID)
+        // A diary-only recording has no AI notes: it opens on its words.
+        if let entry, !entry.allowsAI, startAt == nil, note == nil { tab = .transcript }
         note = n
         pieces = ps
         loaded = true

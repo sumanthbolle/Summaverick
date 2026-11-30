@@ -288,9 +288,10 @@ public:
     // (paragraphs included), trimmed at both ends. With AI access its paragraphs become passages (start_sec 0).
     // -1 for an empty body or a bad day.
     int64_t create_entry(const json &e);
-    // Any of {title, body (written entries only), entry_day, entry_tz, bookmarked, ai_access (written entries only),
-    // draft_key}. New words raise the revision. AI access off removes what AI made from the entry (drop_derived) in the
-    // same transaction; on, or new words with it on, rebuilds the passages. False (nothing changed) for a missing note.
+    // Any of {title, body (written entries only), entry_day, entry_tz, bookmarked, ai_access, draft_key}. New words raise
+    // the revision. AI access off removes what AI made from the entry (drop_derived: for a recording also its summary,
+    // notes and questions; its transcript and passages stay) in the same transaction; on, or new words with it on,
+    // rebuilds a written entry's passages (a recording's notes are written again by the host). False (nothing changed) for a missing note.
     bool update_entry(int64_t id, const json &fields);
     // {id,title,lang,capture,entry_day,entry_tz,created_at,updated_at,duration_seconds,has_audio,bookmarked,
     // ai_access,revision,body} or null.
