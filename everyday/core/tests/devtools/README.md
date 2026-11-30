@@ -27,6 +27,10 @@ Store-only tools (map_from_db, vocab_dryrun, clean_dryrun) need the test sources
   first check found ("BEFORE") and what is left after the retries ("AFTER") per output; --dump adds every check/retry
   event and the outputs before and after. SVE_VOCAB="A,B" saves words first (core/tests/fixtures/noisy_meeting.txt
   says them as speech, as note 18 did).
+- claims_eval.cpp: `claims_eval <model.gguf> <fixture.txt> <db> [lang] [question] [--fix FROM TO]` — the decision map
+  (sve_claims_build) with the real model, the drawn map, Ask's answer with sources, and after --fix the recheck and
+  "When will Priya review the budget?". Fixtures: budget_decision.txt (the handover's reference), lesson_photosynthesis.txt.
+  Hidden items and why: `sqlite3 <db> "select kind,label,why from claim_nodes where verify='contradicted'"`.
 - notes_timing.cpp: one-pass notes on a note of a phone DB copy, CPU 4 threads, token counts and seconds.
 - memories_rerun.cpp: reruns the memory pass on notes of a DB copy and prints every dropped candidate and why
   (set DROPS=<file> to save them).

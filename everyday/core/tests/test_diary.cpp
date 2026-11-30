@@ -1,0 +1,204 @@
+#include "check.h"
+#include <sqlite3.h>
+#include <cstdio>
+#include <ctime>
+#include <unistd.h>
+#include "sve_store.h"
+
+using sve::Store;
+using json = nlohmann::json;
+
+static std::string today_local() {
+    char b[11];
+    time_t t = time(nullptr);
+    std::strftime(b, sizeof b, "%Y-%m-%d", std::localtime(&t));
+    return b;
+}
+
+static int64_t write(Store &s, const std::string &body, bool ai = false, const std::string &day = "") {
+    json e = {{"title", ""}, {"body", body}, {"ai_access", ai}, {"entry_tz", "Asia/Kolkata"}};
+    if (!day.empty()) e["entry_day"] = day;
+    return s.create_entry(e);
+}
+
+TEST(diary_entry_kept_as_written_and_dated) {
+    Store s(":memory:");
+    int64_t id = write(s, "  Called Amma on the way home.\n\nGlad I did.  \n");
+    CHECK(id > 0);
+    json e = s.diary_entry(id);
+    CHECK_EQ(e["body"].get<std::string>(), std::string("Called Amma on the way home.\n\nGlad I did."));
+    CHECK_EQ(e["capture"].get<std::string>(), std::string("text"));
+    CHECK_EQ(e["entry_day"].get<std::string>(), today_local());
+    CHECK_EQ(e["entry_tz"].get<std::string>(), std::string("Asia/Kolkata"));
+    CHECK_EQ(e["ai_access"].get<int64_t>(), (int64_t)0);
+    CHECK_EQ(e["has_audio"].get<int64_t>(), (int64_t)0);
+    // Unicode, and a chosen original day.
+    int64_t te = write(s, "అమ్మతో మాట్లాడాను", false, "2026-10-02");
+    CHECK(te > 0);
+    CHECK_EQ(s.diary_entry(te)["entry_day"].get<std::string>(), std::string("2026-10-02"));
+    CHECK_EQ(s.diary_list({{"day", "2026-10-02"}}).size(), (size_t)1);
+    CHECK_EQ(s.diary_list({{"query", "Amma"}}).size(), (size_t)1);
+    CHECK_EQ(s.diary_list({{"query", "అమ్మతో"}}).size(), (size_t)1);
+    // Newest day first.
+    json all = s.diary_list(json::object());
+    CHECK_EQ(all.size(), (size_t)2);
+    CHECK_EQ(all[0]["id"].get<int64_t>(), id);
+}
+
+TEST(diary_rejects_empty_and_bad_days) {
+    Store s(":memory:");
+    CHECK(write(s, "   \n ") < 0);
+    CHECK(write(s, "x", false, "2026-13-01") < 0);
+    CHECK(write(s, "x", false, "yesterday") < 0);
+    int64_t id = write(s, "x");
+    CHECK(!s.update_entry(id, {{"body", "  "}}));
+    CHECK(!s.update_entry(id, {{"entry_day", "2026-02-x1"}}));
+    CHECK(!s.update_entry(id + 100, {{"bookmarked", true}}));
+    CHECK_EQ(s.diary_entry(id)["body"].get<std::string>(), std::string("x"));
+}
+
+TEST(diary_only_stays_out_of_every_ai_read) {
+    Store s(":memory:");
+    int64_t rec = s.create("Budget meeting", "en", "a.m4a", "budget review Friday", 60);
+    CHECK(s.set_pieces(rec, json::parse(R"([{"start_sec":0,"text":"budget review Friday"}])")));
+    int64_t d = write(s, "private budget worries");
+    CHECK(d > 0);
+    CHECK(s.pieces(d).empty());
+    CHECK_EQ(s.search_pieces("budget", 10).size(), (size_t)1);
+    CHECK_EQ(s.search_piece_refs("budget", 10).size(), (size_t)1);
+    for (const auto &n : s.note_summaries(0, 0, 50)) CHECK(n["id"].get<int64_t>() != d);
+    for (const auto &n : s.list("", 50, true)) CHECK(n.id != d);
+    CHECK_EQ(s.list("", 50, false).size(), (size_t)2);  // the diary itself lists both
+    for (const auto &n : s.claims_due(50)) CHECK(n["note_id"].get<int64_t>() != d);
+    for (const auto &n : s.embed_pending("m", 50)) CHECK(n.value("note_id", (int64_t)0) != d);
+    CHECK(!s.ai_allowed(d));
+    CHECK(s.ai_allowed(rec));
+    // Manual search still finds it.
+    CHECK_EQ(s.diary_list({{"query", "worries"}}).size(), (size_t)1);
+}
+
+TEST(diary_ai_access_builds_and_drops_passages) {
+    Store s(":memory:");
+    int64_t id = write(s, "Anil proposed five.\nWe decide Thursday.", true);
+    CHECK_EQ(s.pieces(id).size(), (size_t)2);
+    CHECK_EQ(s.search_pieces("Thursday", 10).size(), (size_t)1);
+    const int64_t r0 = s.note_revision(id);
+    CHECK(s.update_entry(id, {{"body", "Anil proposed five.\nWe decide Friday.\nMaybe."}}));
+    CHECK_EQ(s.pieces(id).size(), (size_t)3);
+    CHECK_EQ(s.search_pieces("Thursday", 10).size(), (size_t)0);
+    CHECK(s.note_revision(id) > r0);
+    CHECK(s.set_embedding("piece", s.search_piece_refs("Friday", 1)[0]["ref"].get<int64_t>(), {1.f, 0.f}, "m", "We decide Friday."));
+    CHECK(s.claims_publish(id, s.note_revision(id), json::parse(R"({"nodes":[],"edges":[]})")));
+    CHECK(s.claims_stored(id)["state"].is_object());
+    // Off: the passages, vectors and map go at once; the words stay.
+    CHECK(s.update_entry(id, {{"ai_access", false}}));
+    CHECK(s.pieces(id).empty());
+    CHECK_EQ(s.embedding_count("m"), (int64_t)0);
+    CHECK(s.claims_stored(id)["state"].is_null());
+    CHECK_EQ(s.diary_entry(id)["body"].get<std::string>(), std::string("Anil proposed five.\nWe decide Friday.\nMaybe."));
+    // Back on: rebuilt from the words.
+    CHECK(s.update_entry(id, {{"ai_access", true}}));
+    CHECK_EQ(s.pieces(id).size(), (size_t)3);
+}
+
+TEST(diary_recording_keeps_its_words_and_access) {
+    Store s(":memory:");
+    int64_t rec = s.create("Lecture", "en", "a.m4a", "heard words", 60);
+    CHECK(!s.update_entry(rec, {{"body", "typed over"}}));
+    CHECK(!s.update_entry(rec, {{"ai_access", false}}));
+    CHECK(s.update_entry(rec, {{"entry_day", "2026-09-01"}, {"bookmarked", true}}));
+    json e = s.diary_entry(rec);
+    CHECK_EQ(e["body"].get<std::string>(), std::string("heard words"));
+    CHECK_EQ(e["entry_day"].get<std::string>(), std::string("2026-09-01"));
+    CHECK_EQ(e["bookmarked"].get<int64_t>(), (int64_t)1);
+    CHECK_EQ(e["capture"].get<std::string>(), std::string("recording"));
+    CHECK_EQ(s.diary_list({{"bookmarked", true}}).size(), (size_t)1);
+    json days = s.diary_days("2026-09-01", "2026-09-30");
+    CHECK_EQ(days.size(), (size_t)1);
+    CHECK_EQ(days[0]["entries"].get<int64_t>(), (int64_t)1);
+}
+
+TEST(diary_drafts_recover_and_clear) {
+    Store s(":memory:");
+    CHECK(s.draft_put("new", {{"title", ""}, {"body", "Called Am"}, {"entry_day", "2026-11-29"}, {"ai_access", false}}));
+    json d = s.draft_get("new");
+    CHECK_EQ(d["body"].get<std::string>(), std::string("Called Am"));
+    CHECK_EQ(d["entry_day"].get<std::string>(), std::string("2026-11-29"));
+    // A draft is never an entry.
+    CHECK(s.diary_list(json::object()).empty());
+    CHECK(s.diary_list({{"query", "Called"}}).empty());
+    // Publishing takes the draft in the same transaction.
+    int64_t id = s.create_entry({{"body", "Called Amma."}, {"draft_key", "new"}});
+    CHECK(id > 0);
+    CHECK(s.draft_get("new").is_null());
+    // Emptied: nothing left behind.
+    CHECK(s.draft_put("new", {{"body", "x"}}));
+    CHECK(s.draft_put("new", {{"title", " "}, {"body", "\n"}}));
+    CHECK(s.draft_get("new").is_null());
+    // An edit's draft goes with its note, and a draft for a missing note is refused.
+    const std::string key = "note." + std::to_string(id);
+    CHECK(s.draft_put(key, {{"note_id", id}, {"body", "Called Amma. Glad"}}));
+    CHECK(s.update_entry(id, {{"body", "Called Amma. Glad I did."}, {"draft_key", key}}));
+    CHECK(s.draft_get(key).is_null());
+    CHECK(s.draft_put(key, {{"note_id", id}, {"body", "more"}}));
+    CHECK(s.remove(id));
+    CHECK(s.draft_get(key).is_null());
+    CHECK(!s.draft_put(key, {{"note_id", id}, {"body", "stale"}}));
+}
+
+TEST(diary_pieces_cut_long_paragraphs_safely) {
+    std::string para;
+    while (para.size() < 4000) para += "తెలుగు words ";
+    json ps = Store::diary_pieces("first\n\n" + para + "\nlast");
+    CHECK(ps.size() >= 4);
+    for (const auto &p : ps) {
+        const std::string t = p["text"].get<std::string>();
+        CHECK(t.size() <= Store::kDiaryPieceBytes);
+        CHECK(!t.empty() && (static_cast<unsigned char>(t[0]) & 0xC0) != 0x80);
+        CHECK_EQ(p["start_sec"].get<int>(), 0);
+    }
+    CHECK_EQ(ps[0]["text"].get<std::string>(), std::string("first"));
+    CHECK_EQ(ps.back()["text"].get<std::string>(), std::string("last"));
+}
+
+TEST(diary_migrates_an_older_store_in_place) {
+    char path[] = "/tmp/sve_diary_migrateXXXXXX";
+    int fd = mkstemp(path);
+    CHECK(fd >= 0);
+    close(fd);
+    std::remove(path);
+    {   // A store as it is today, with one recording...
+        Store s(path);
+        CHECK(s.create("Old", "en", "a.m4a", "t", 10) > 0);
+    }
+    sqlite3 *db = nullptr;
+    CHECK(sqlite3_open(path, &db) == SQLITE_OK);
+    // ...taken back to the notes table as it shipped before the diary (no capture, day, bookmark or AI columns).
+    CHECK(sqlite3_exec(db,
+                       "UPDATE notes SET id=7, created_at=1764000000; DROP TABLE drafts; "
+                       "ALTER TABLE notes DROP COLUMN capture; ALTER TABLE notes DROP COLUMN entry_day; "
+                       "ALTER TABLE notes DROP COLUMN entry_tz; ALTER TABLE notes DROP COLUMN updated_at; "
+                       "ALTER TABLE notes DROP COLUMN bookmarked; ALTER TABLE notes DROP COLUMN ai_access;",
+                       nullptr, nullptr, nullptr) == SQLITE_OK);
+    sqlite3_close(db);
+    {
+        Store s(path);
+        CHECK(s.ok());
+        if (!s.ok()) return;
+        json e = s.diary_entry(7);
+        CHECK(e.is_object());
+        CHECK_EQ(e["capture"].get<std::string>(), std::string("recording"));
+        CHECK_EQ(e["ai_access"].get<int64_t>(), (int64_t)1);
+        CHECK_EQ(e["bookmarked"].get<int64_t>(), (int64_t)0);
+        CHECK_EQ(e["updated_at"].get<int64_t>(), (int64_t)1764000000);
+        CHECK_EQ(e["entry_day"].get<std::string>().size(), (size_t)10);
+        CHECK(s.update_entry(7, {{"bookmarked", true}}));
+    }
+    {   // Reopened: nothing migrates twice, the bookmark stays.
+        Store s(path);
+        CHECK(s.ok());
+        CHECK_EQ(s.diary_entry(7)["bookmarked"].get<int64_t>(), (int64_t)1);
+    }
+    for (const char *suf : {"", "-wal", "-shm"}) std::remove((std::string(path) + suf).c_str());
+}
+

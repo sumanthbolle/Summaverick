@@ -185,6 +185,30 @@ char *sve_note_get_json(sve_ctx *ctx, int64_t id);
  * query may be NULL/empty (all notes) or a full‑text query matched against title, transcript and outputs. */
 char *sve_notes_list_json(sve_ctx *ctx, const char *query, int limit);
 
+/* ---- diary: written entries next to recordings ----------------------- */
+
+/* A written entry (Store::create_entry): {"title","body","entry_day":"YYYY-MM-DD","entry_tz","lang","ai_access":bool,
+ * "draft_key"}. ai_access defaults to false (diary only: never read by Ask, maps, memories or reflections). The draft
+ * named by draft_key is removed in the same transaction. Returns the new id, or -1 (empty body, bad day, error). */
+int64_t sve_diary_create(sve_ctx *ctx, const char *entry_json);
+/* Any of {"title","body","entry_day","entry_tz","bookmarked","ai_access","draft_key"} (Store::update_entry): body and
+ * ai_access for written entries only. AI access off removes what AI made from the entry at once. 0 ok, -1 nothing
+ * changed. */
+int sve_diary_update(sve_ctx *ctx, int64_t id, const char *fields_json);
+/* {id,title,lang,capture,entry_day,entry_tz,created_at,updated_at,duration_seconds,has_audio,bookmarked,ai_access,
+ * revision,body}, or NULL for a missing note. */
+char *sve_diary_entry_json(sve_ctx *ctx, int64_t id);
+/* Every entry, newest day first: filter {"query","day","from_day","to_day","bookmarked","limit"}. Rows as
+ * sve_diary_entry_json with "preview" in place of "body". */
+char *sve_diary_list_json(sve_ctx *ctx, const char *filter_json);
+/* [{"day","entries","bookmarked"}] for days in [from_day, to_day] with an entry. */
+char *sve_diary_days_json(sve_ctx *ctx, const char *from_day, const char *to_day);
+/* Drafts: key "new" or "note.<id>"; {"note_id","title","body","entry_day","ai_access"}. A put with an empty title and
+ * body deletes the draft. get returns NULL when there is none. */
+int   sve_draft_put(sve_ctx *ctx, const char *key, const char *draft_json);
+char *sve_draft_get_json(sve_ctx *ctx, const char *key);
+int   sve_draft_delete(sve_ctx *ctx, const char *key);
+
 /* Retention: returns a JSON array of {"id":…, "audio_path":"…"} for notes whose audio is older
  * than max_age_days. The host deletes the files, then calls sve_note_clear_audio for each. */
 char *sve_notes_audio_older_than_json(sve_ctx *ctx, int max_age_days);
@@ -299,6 +323,19 @@ char *sve_assemble_output_with_gaps(sve_ctx *ctx, int64_t note_id, sve_output_ki
  * get "quote" in their check fields. Returns that report plus "events" (each check and retry, for the activity log);
  * {"cancelled":true,...} when cb cancelled (nothing stored); NULL on error. */
 char *sve_verify_note(sve_ctx *ctx, int64_t note_id, sve_progress_cb cb, void *user);
+/* The recording's decision map (sve_brainmap.h claims). Build ("mode":"build": the note has no map, or one from an
+ * older transcript revision): the model proposes typed nodes and links with their passages (one call per window of
+ * the transcript, the loaded model reused), then each is checked in code and with yes/no calls; recheck ("recheck":
+ * a word was fixed since): the stored map is checked again against the corrected passages, no new proposal. Published
+ * atomically for the revision read at the start; a transcript changed meanwhile: {"stale":true}, nothing stored.
+ * Returns {"ok","mode","nodes","edges","shown","unchecked","judge_calls","unjudged","stale"}; {"cancelled":true} when cb
+ * cancelled; NULL on error or no model. */
+char *sve_claims_build(sve_ctx *ctx, int64_t note_id, sve_progress_cb cb, void *user);
+/* The map the note's screen draws (claims_view) plus "state": "none" (never built), "due" (out of date or waiting for
+ * a recheck; the stored map is still drawn) or "ready", and "revision". */
+char *sve_claims_json(sve_ctx *ctx, int64_t note_id);
+/* Notes whose map is due, newest first: [{"note_id","mode","revision"}], at most limit. */
+char *sve_claims_due_json(sve_ctx *ctx, int limit);
 /* Deletes the stored parts and their try counts of a note: kind 1 notes, 2 questions or -1 all kinds; idx a part or
  * -1 all parts. The sections stay. Returns the rows deleted (parts plus try rows), -1 on error. */
 int   sve_section_outputs_clear(sve_ctx *ctx, int64_t note_id, int kind, int idx);

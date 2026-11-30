@@ -51,6 +51,67 @@ struct Note: Identifiable, Decodable {
     }
 }
 
+/// A diary entry: a written entry or a recording (one note row each), as the diary lists it.
+struct DiaryEntry: Identifiable, Hashable, Decodable {
+    let id: Int64
+    let title: String
+    let lang: String
+    let capture: String
+    /// The calendar day it belongs to ("2026-11-30"): chosen by the person, never moved by a time-zone change.
+    let entry_day: String
+    let entry_tz: String?
+    let created_at: Int64
+    let updated_at: Int64
+    let duration_seconds: Int64
+    let has_audio: Int
+    let bookmarked: Int
+    let ai_access: Int
+    let revision: Int64
+    /// The words (sve_diary_entry_json), or nil in a list row.
+    let body: String?
+    /// A short excerpt (sve_diary_list_json), or nil for a single entry.
+    let preview: String?
+
+    var isWritten: Bool { capture == "text" }
+    var hasAudio: Bool { has_audio != 0 }
+    var isBookmarked: Bool { bookmarked != 0 }
+    var allowsAI: Bool { ai_access != 0 }
+    var createdAt: Date { Date(timeIntervalSince1970: TimeInterval(created_at)) }
+    var day: Date { ReminderScheduler.day(entry_day, .current) ?? createdAt }
+    /// The time of day it was written, only while its day is still the day it was written on (a moved entry keeps
+    /// its chosen day and shows no invented time).
+    var timeOfDay: Date? {
+        var cal = Calendar.current
+        if let tz = entry_tz.flatMap(TimeZone.init(identifier:)) { cal.timeZone = tz }
+        return AssistantFormat.ymd(createdAt, cal) == entry_day ? createdAt : nil
+    }
+    /// What a card shows first: the title, else the first line of the words.
+    var heading: String {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !t.isEmpty { return t }
+        let first = (body ?? preview ?? "").split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+        return first.isEmpty ? String(localized: "Untitled entry") : first
+    }
+}
+
+/// An unsaved diary entry (key "new", or "note.<id>" for an edit).
+struct DiaryDraft: Decodable, Equatable {
+    let key: String
+    let note_id: Int64?
+    let title: String
+    let body: String
+    let entry_day: String?
+    let ai_access: Int?
+    let updated_at: Int64
+}
+
+/// A day with entries, for the calendar's dots.
+struct DiaryDay: Decodable, Hashable {
+    let day: String
+    let entries: Int
+    let bookmarked: Int
+}
+
 struct AudioRetentionRow: Decodable {
     let id: Int64
     let audio_path: String
@@ -478,6 +539,64 @@ actor CoreEngine {
     nonisolated func notes(query: String = "", limit: Int32 = 200) async -> [NoteSummary] {
         await store { self.decode([NoteSummary].self, self.take(sve_notes_list_json($0, query, limit))) ?? [] }
     }
+
+    // MARK: diary (store context)
+
+    nonisolated private func jsonString(_ object: [String: Any]) -> String {
+        guard let d = try? JSONSerialization.data(withJSONObject: object), let s = String(data: d, encoding: .utf8) else { return "{}" }
+        return s
+    }
+
+    /// A written entry; nil when it could not be saved (empty, or the store failed). The draft goes in the same write.
+    nonisolated func createEntry(title: String, body: String, day: String, aiAccess: Bool, draftKey: String?) async -> Int64? {
+        var e: [String: Any] = ["title": title, "body": body, "entry_day": day, "ai_access": aiAccess,
+                                "entry_tz": TimeZone.current.identifier, "lang": await AppSettings.shared.notesLanguage]
+        if let draftKey { e["draft_key"] = draftKey }
+        let json = jsonString(e)
+        let id = await store { sve_diary_create($0, json) }
+        return id > 0 ? id : nil
+    }
+
+    /// Any of title, body, entry_day, bookmarked, ai_access, draft_key (Store::update_entry). False: nothing changed.
+    nonisolated func updateEntry(_ id: Int64, _ fields: [String: Any]) async -> Bool {
+        var f = fields
+        if f["entry_day"] != nil { f["entry_tz"] = TimeZone.current.identifier }
+        let json = jsonString(f)
+        return await store { sve_diary_update($0, id, json) == 0 }
+    }
+
+    nonisolated func diaryEntry(_ id: Int64) async -> DiaryEntry? {
+        await store { self.decode(DiaryEntry.self, self.take(sve_diary_entry_json($0, id))) }
+    }
+
+    /// nil when the read failed (an empty diary is []).
+    nonisolated func diaryEntries(query: String = "", day: String? = nil, from: String? = nil, to: String? = nil,
+                                  bookmarked: Bool = false, limit: Int = 500) async -> [DiaryEntry]? {
+        var f: [String: Any] = ["query": query, "bookmarked": bookmarked, "limit": limit]
+        if let day { f["day"] = day }
+        if let from { f["from_day"] = from }
+        if let to { f["to_day"] = to }
+        let json = jsonString(f)
+        return await store { self.decode([DiaryEntry].self, self.take(sve_diary_list_json($0, json))) }
+    }
+
+    nonisolated func diaryDays(from: String, to: String) async -> [DiaryDay] {
+        await store { self.decode([DiaryDay].self, self.take(sve_diary_days_json($0, from, to))) ?? [] }
+    }
+
+    /// True once the draft is on disk (an empty one is removed).
+    nonisolated func putDraft(key: String, noteID: Int64?, title: String, body: String, day: String, aiAccess: Bool) async -> Bool {
+        var d: [String: Any] = ["title": title, "body": body, "entry_day": day, "ai_access": aiAccess]
+        if let noteID { d["note_id"] = noteID }
+        let json = jsonString(d)
+        return await store { sve_draft_put($0, key, json) == 0 }
+    }
+
+    nonisolated func draft(key: String) async -> DiaryDraft? {
+        await store { self.decode(DiaryDraft.self, self.take(sve_draft_get_json($0, key))) }
+    }
+
+    nonisolated func deleteDraft(key: String) async { await store { _ = sve_draft_delete($0, key) } }
 
     nonisolated func audioOlderThan(days: Int32) async -> [AudioRetentionRow] {
         await store { self.decode([AudioRetentionRow].self, self.take(sve_notes_audio_older_than_json($0, days))) ?? [] }

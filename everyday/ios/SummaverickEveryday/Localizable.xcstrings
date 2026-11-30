@@ -5,6 +5,776 @@
       "comment" : "Brand name",
       "shouldTranslate" : false
     },
+    "%@, %lld entries" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, %2$lld ఎంట్రీలు"
+          }
+        }
+      }
+    },
+    "%lld items could not be checked against the recording. They are marked Not checked." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld అంశాలను రికార్డింగ్‌తో సరిచూడలేకపోయాను. వాటికి “సరిచూడలేదు” అని గుర్తు పెట్టాను."
+          }
+        }
+      }
+    },
+    "A corrected word or a newer transcript is being checked. This map may change." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "సరిదిద్దిన పదం లేదా కొత్త ట్రాన్స్‌క్రిప్ట్‌ను సరిచూస్తున్నాను. ఈ మ్యాప్ మారవచ్చు."
+          }
+        }
+      }
+    },
+    "A few words are enough. Entries stay on this phone." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "కొన్ని మాటలు చాలు. ఎంట్రీలు ఈ ఫోన్‌లోనే ఉంటాయి."
+          }
+        }
+      }
+    },
+    "About: %@" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "దీని గురించి: %@"
+          }
+        }
+      }
+    },
+    "All entries" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "అన్ని ఎంట్రీలు"
+          }
+        }
+      }
+    },
+    "Ask and reflections can read this entry, on this phone only." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask మరియు రిఫ్లెక్షన్స్ ఈ ఎంట్రీని చదవగలవు, ఈ ఫోన్‌లో మాత్రమే."
+          }
+        }
+      }
+    },
+    "Ask and reflections stop reading it now, and what they made from it is removed. You can still find it by browsing and search." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask మరియు రిఫ్లెక్షన్స్ ఇప్పుడే దీన్ని చదవడం ఆపేస్తాయి, దీని నుంచి తయారైనవి తొలగిపోతాయి. చూస్తూ లేదా వెతికి మీరు దీన్ని ఇంకా కనుగొనవచ్చు."
+          }
+        }
+      }
+    },
+    "Ask without this item" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఈ అంశం లేకుండా అడగండి"
+          }
+        }
+      }
+    },
+    "Bookmark" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "బుక్‌మార్క్"
+          }
+        }
+      }
+    },
+    "Bookmark an entry to find it here." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఇక్కడ కనిపించాలంటే ఒక ఎంట్రీని బుక్‌మార్క్ చేయండి."
+          }
+        }
+      }
+    },
+    "Bookmarked" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "బుక్‌మార్క్ చేశారు"
+          }
+        }
+      }
+    },
+    "Change day" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "రోజు మార్చండి"
+          }
+        }
+      }
+    },
+    "Close" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "మూసివేయండి"
+          }
+        }
+      }
+    },
+    "Concept" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "భావన"
+          }
+        }
+      }
+    },
+    "Connected" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "అనుసంధానమైనవి"
+          }
+        }
+      }
+    },
+    "Continue writing" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "రాయడం కొనసాగించండి"
+          }
+        }
+      }
+    },
+    "Day" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "రోజు"
+          }
+        }
+      }
+    },
+    "Delete entry" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఎంట్రీని తొలగించండి"
+          }
+        }
+      }
+    },
+    "Delete this entry?" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఈ ఎంట్రీని తొలగించాలా?"
+          }
+        }
+      }
+    },
+    "Diary" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "డైరీ"
+          }
+        }
+      }
+    },
+    "Diary only" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "డైరీలో మాత్రమే"
+          }
+        }
+      }
+    },
+    "Diary only. Ask and reflections never read this entry." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "డైరీలో మాత్రమే. Ask మరియు రిఫ్లెక్షన్స్ ఈ ఎంట్రీని ఎప్పుడూ చదవవు."
+          }
+        }
+      }
+    },
+    "Diary only: you find an entry by browsing and search; Ask and reflections never read it. You can change this for each entry." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "డైరీలో మాత్రమే: చూస్తూ లేదా వెతికి మీరు ఎంట్రీని కనుగొంటారు; Ask మరియు రిఫ్లెక్షన్స్ దాన్ని ఎప్పుడూ చదవవు. ప్రతి ఎంట్రీకి దీన్ని మార్చవచ్చు."
+          }
+        }
+      }
+    },
+    "Discard" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "వదిలేయండి"
+          }
+        }
+      }
+    },
+    "Discard these words?" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఈ మాటలను వదిలేయాలా?"
+          }
+        }
+      }
+    },
+    "Draft saved on this phone" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "డ్రాఫ్ట్ ఈ ఫోన్‌లో సేవ్ అయింది"
+          }
+        }
+      }
+    },
+    "Earlier" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఇంతకుముందు"
+          }
+        }
+      }
+    },
+    "Edit entry" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఎంట్రీని మార్చండి"
+          }
+        }
+      }
+    },
+    "Edited %@" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@న మార్చారు"
+          }
+        }
+      }
+    },
+    "Entry" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఎంట్రీ"
+          }
+        }
+      }
+    },
+    "Example" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఉదాహరణ"
+          }
+        }
+      }
+    },
+    "Exception" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "మినహాయింపు"
+          }
+        }
+      }
+    },
+    "Has audio" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఆడియో ఉంది"
+          }
+        }
+      }
+    },
+    "I couldn't keep a draft. Save to keep your words." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "డ్రాఫ్ట్ ఉంచలేకపోయాను. మీ మాటలు ఉండాలంటే సేవ్ చేయండి."
+          }
+        }
+      }
+    },
+    "I couldn't open your diary." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "మీ డైరీని తెరవలేకపోయాను."
+          }
+        }
+      }
+    },
+    "I couldn't save this. Your words are kept as a draft." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "దీన్ని సేవ్ చేయలేకపోయాను. మీ మాటలు డ్రాఫ్ట్‌గా ఉన్నాయి."
+          }
+        }
+      }
+    },
+    "Include in Ask & reflections" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask & రిఫ్లెక్షన్స్‌లో చేర్చండి"
+          }
+        }
+      }
+    },
+    "Its words, any unsaved draft and its place in search go from this phone. Copies you exported stay where you put them." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "దీని మాటలు, సేవ్ చేయని డ్రాఫ్ట్, వెతుకులాటలో దీని చోటు ఈ ఫోన్ నుంచి పోతాయి. మీరు ఎక్స్‌పోర్ట్ చేసిన కాపీలు మీరు పెట్టిన చోటే ఉంటాయి."
+          }
+        }
+      }
+    },
+    "Jump to a day" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఒక రోజుకు వెళ్లండి"
+          }
+        }
+      }
+    },
+    "Keep this entry in your diary only?" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఈ ఎంట్రీని మీ డైరీలో మాత్రమే ఉంచాలా?"
+          }
+        }
+      }
+    },
+    "Keep writing" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "రాస్తూ ఉండండి"
+          }
+        }
+      }
+    },
+    "List" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "జాబితా"
+          }
+        }
+      }
+    },
+    "New diary entries" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "కొత్త డైరీ ఎంట్రీలు"
+          }
+        }
+      }
+    },
+    "New entry" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "కొత్త ఎంట్రీ"
+          }
+        }
+      }
+    },
+    "Next month" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "తర్వాతి నెల"
+          }
+        }
+      }
+    },
+    "No bookmarks yet" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఇంకా బుక్‌మార్క్‌లు లేవు"
+          }
+        }
+      }
+    },
+    "Not checked against the recording" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "రికార్డింగ్‌తో సరిచూడలేదు"
+          }
+        }
+      }
+    },
+    "Not saved to your diary yet" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఇంకా మీ డైరీలో సేవ్ కాలేదు"
+          }
+        }
+      }
+    },
+    "Nothing to map in this recording yet: no decisions, actions or open questions were found." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఈ రికార్డింగ్‌లో మ్యాప్ చేయడానికి ఇంకా ఏమీ లేదు: నిర్ణయాలు, పనులు లేదా తేలని ప్రశ్నలు కనిపించలేదు."
+          }
+        }
+      }
+    },
+    "Only you can find this entry, by browsing and search. Ask and reflections never read it." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "చూస్తూ లేదా వెతికి మీరు మాత్రమే ఈ ఎంట్రీని కనుగొనగలరు. Ask మరియు రిఫ్లెక్షన్స్ దీన్ని ఎప్పుడూ చదవవు."
+          }
+        }
+      }
+    },
+    "Open question" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "తేలని ప్రశ్న"
+          }
+        }
+      }
+    },
+    "Previous month" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "క్రితం నెల"
+          }
+        }
+      }
+    },
+    "Previously %@" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఇంతకు ముందు %@"
+          }
+        }
+      }
+    },
+    "Remove bookmark" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "బుక్‌మార్క్ తీసేయండి"
+          }
+        }
+      }
+    },
+    "Saved" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "సేవ్ అయింది"
+          }
+        }
+      }
+    },
+    "Search your diary" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "మీ డైరీలో వెతకండి"
+          }
+        }
+      }
+    },
+    "Show bookmarks only" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "బుక్‌మార్క్‌లు మాత్రమే చూపించండి"
+          }
+        }
+      }
+    },
+    "Show every entry" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "అన్ని ఎంట్రీలు చూపించండి"
+          }
+        }
+      }
+    },
+    "Shows what says it and opens its branch." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "దీన్ని ఏ మాటలు చెప్పాయో చూపి, దీని శాఖను తెరుస్తుంది."
+          }
+        }
+      }
+    },
+    "The decision map is drawn after this recording's notes are checked." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఈ రికార్డింగ్ నోట్స్ సరిచూసిన తర్వాత నిర్ణయాల మ్యాప్ గీస్తాను."
+          }
+        }
+      }
+    },
+    "The speaker corrected this later in the recording." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "మాట్లాడినవారు రికార్డింగ్‌లో తర్వాత దీన్ని సరిదిద్దారు."
+          }
+        }
+      }
+    },
+    "This entry was deleted." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఈ ఎంట్రీ తొలగించబడింది."
+          }
+        }
+      }
+    },
+    "Title (optional)" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "శీర్షిక (ఐచ్ఛికం)"
+          }
+        }
+      }
+    },
+    "Topic" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "అంశం"
+          }
+        }
+      }
+    },
+    "Two passages disagree and the recording doesn't say which stands." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "రెండు భాగాలు ఒకదానితో ఒకటి విభేదిస్తున్నాయి, ఏది నిలుస్తుందో రికార్డింగ్ చెప్పలేదు."
+          }
+        }
+      }
+    },
+    "draw the decision map" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "నిర్ణయాల మ్యాప్ గీయడం"
+          }
+        }
+      }
+    },
+    "Unsaved entry" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "సేవ్ చేయని ఎంట్రీ"
+          }
+        }
+      }
+    },
+    "Untitled entry" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "శీర్షిక లేని ఎంట్రీ"
+          }
+        }
+      }
+    },
+    "What happened today?" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఈ రోజు ఏం జరిగింది?"
+          }
+        }
+      }
+    },
+    "Who can read it" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఎవరు చదవగలరు"
+          }
+        }
+      }
+    },
+    "Write" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "రాయండి"
+          }
+        }
+      }
+    },
+    "Write a few words, or record a thought." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "కొన్ని మాటలు రాయండి, లేదా ఒక ఆలోచనను రికార్డ్ చేయండి."
+          }
+        }
+      }
+    },
+    "Write your first entry" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "మీ మొదటి ఎంట్రీ రాయండి"
+          }
+        }
+      }
+    },
+    "Your diary is empty" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "మీ డైరీ ఖాళీగా ఉంది"
+          }
+        }
+      }
+    },
+    "Your diary, recordings and chats are left out of iCloud and computer backups. If this phone is lost or erased, they are gone with it." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "మీ డైరీ, రికార్డింగ్‌లు, చాట్‌లు iCloud మరియు కంప్యూటర్ బ్యాకప్‌లలో చేరవు. ఈ ఫోన్ పోయినా లేదా చెరిపేసినా, అవి దానితోనే పోతాయి."
+          }
+        }
+      }
+    },
+    "Your unsaved words are back." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "సేవ్ చేయని మీ మాటలు తిరిగి వచ్చాయి."
+          }
+        }
+      }
+    },
     "— Made with Summaverick Everyday, on this device." : {
       "comment" : "Last line of the shared notes file",
       "localizations" : {
@@ -707,7 +1477,14 @@
       }
     },
     "Another part of the note says otherwise." : {
-
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "నోట్‌లో మరో భాగం దీనికి భిన్నంగా చెబుతోంది."
+          }
+        }
+      }
     },
     "Answered" : {
       "localizations" : {
@@ -1066,6 +1843,12 @@
             "state" : "new",
             "value" : "Changed “%1$@” to “%2$@” in this note. I'll check it again."
           }
+        },
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఈ నోట్‌లో “%@” ను “%@” గా మార్చాను. మళ్ళీ సరిచూస్తాను."
+          }
         }
       }
     },
@@ -1096,13 +1879,34 @@
       }
     },
     "check the notes" : {
-
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "నోట్స్ సరిచూడడం"
+          }
+        }
+      }
     },
     "Checked against the recording" : {
-
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "రికార్డింగ్‌తో సరిచూశాను"
+          }
+        }
+      }
     },
     "Checking your notes against the recording…" : {
-
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "మీ నోట్స్‌ను రికార్డింగ్‌తో సరిచూస్తున్నాను…"
+          }
+        }
+      }
     },
     "Choose" : {
       "comment" : "Repeat picker: nothing chosen yet",
@@ -1972,7 +2776,14 @@
       }
     },
     "Finished · %lld items need review" : {
-
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "పూర్తయింది · %lld అంశాలు చూడాలి"
+          }
+        }
+      }
     },
     "Finished · %lld items need review · %lld not checked" : {
       "localizations" : {
@@ -1980,6 +2791,12 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Finished · %1$lld items need review · %2$lld not checked"
+          }
+        },
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "పూర్తయింది · %lld అంశాలు చూడాలి · %lld సరిచూడలేదు"
           }
         }
       }
@@ -2542,7 +3359,14 @@
       }
     },
     "I checked this against the recording and tried again, but could not be sure." : {
-
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "దీన్ని రికార్డింగ్‌తో సరిచూసి మళ్ళీ ప్రయత్నించాను, కానీ ఖచ్చితంగా చెప్పలేకపోయాను."
+          }
+        }
+      }
     },
     "I couldn't %@." : {
       "comment" : "%@ is an action such as \"save the reminder\"",
@@ -2886,7 +3710,14 @@
       }
     },
     "I saved the word but couldn't correct this note. Please try again." : {
-
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "పదాన్ని సేవ్ చేశాను కానీ ఈ నోట్‌ను సరిదిద్దలేకపోయాను. దయచేసి మళ్ళీ ప్రయత్నించండి."
+          }
+        }
+      }
     },
     "I stop recording after this long without voice, and keep everything said. I'll tell you 30 seconds before, and you can keep recording." : {
       "localizations" : {
@@ -2965,7 +3796,14 @@
       }
     },
     "I'll correct it in this note and remember it for your next recordings." : {
-
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "దీన్ని ఈ నోట్‌లో సరిదిద్ది, మీ తర్వాతి రికార్డింగ్‌ల కోసం గుర్తుంచుకుంటాను."
+          }
+        }
+      }
     },
     "I'll get to this after the earlier recording" : {
       "comment" : "Live Activity line: this recording was stopped while an earlier recording's notes were still being written",
@@ -3429,6 +4267,12 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Listen at %1$@: %2$@"
+          }
+        },
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ వద్ద వినండి: %@"
           }
         }
       }
@@ -4161,7 +5005,14 @@
       }
     },
     "Notes available · checks pending" : {
-
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "నోట్స్ సిద్ధం · సరిచూడడం మిగిలి ఉంది"
+          }
+        }
+      }
     },
     "Notes language" : {
       "localizations" : {
@@ -4643,10 +5494,24 @@
       }
     },
     "Partly checked · %lld items could not be checked" : {
-
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "కొంత సరిచూశాను · %lld అంశాలను సరిచూడలేకపోయాను"
+          }
+        }
+      }
     },
     "Parts may not be in your language." : {
-
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "కొన్ని భాగాలు మీ భాషలో ఉండకపోవచ్చు."
+          }
+        }
+      }
     },
     "Paused: I need more space" : {
       "comment" : "The AI download needs more free storage",
@@ -4886,6 +5751,16 @@
         }
       }
     },
+    "Privacy Policy" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "గోప్యతా విధానం"
+          }
+        }
+      }
+    },
     "Private, and my advice" : {
       "localizations" : {
         "te" : {
@@ -5029,19 +5904,15 @@
         }
       }
     },
-    "Raw audio is deleted after this period to save space. What was said and your notes are kept until you delete them." : {
-      "extractionState" : "stale",
+    "Raw audio is deleted this long after it is transcribed, to save space. A recording still waiting to be transcribed is kept. What was said and your notes are kept until you delete them." : {
       "localizations" : {
         "te" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "స్థలం ఆదా చేయడానికి ఈ కాలం తర్వాత ఆడియో తొలగిపోతుంది. చెప్పిన మాటలు, నోట్స్ మీరు తొలగించే వరకు ఉంటాయి."
+            "value" : "స్థలం ఆదా చేయడానికి, ట్రాన్స్‌క్రైబ్ చేసిన ఇంత కాలం తర్వాత అసలు ఆడియో తొలగిస్తాను. ఇంకా ట్రాన్స్‌క్రైబ్ కావాల్సిన రికార్డింగ్ ఉంచుతాను. చెప్పినది, మీ నోట్స్ మీరు తొలగించే వరకు ఉంటాయి."
           }
         }
       }
-    },
-    "Raw audio is deleted this long after it is transcribed, to save space. A recording still waiting to be transcribed is kept. What was said and your notes are kept until you delete them." : {
-
     },
     "read medicines" : {
       "comment" : "Used in 'Could not %@.'",
@@ -5599,7 +6470,14 @@
       }
     },
     "Saved “%@”. Fix it in this note again once its notes are written." : {
-
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” సేవ్ చేశాను. ఈ నోట్ నోట్స్ రాసిన తర్వాత ఇందులో మళ్ళీ సరిదిద్దండి."
+          }
+        }
+      }
     },
     "Saved “%@”. I'll remember this word." : {
       "localizations" : {
@@ -5929,7 +6807,14 @@
       }
     },
     "Some action items may name the wrong person." : {
-
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "కొన్ని పనులకు తప్పు వ్యక్తి పేరు ఉండవచ్చు."
+          }
+        }
+      }
     },
     "Some details could not be matched to the recording. Save anyway?" : {
       "localizations" : {
@@ -5952,19 +6837,54 @@
       }
     },
     "Some lines disagree with another part of this note." : {
-
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "కొన్ని వాక్యాలు ఈ నోట్‌లోని మరో భాగంతో విభేదిస్తున్నాయి."
+          }
+        }
+      }
     },
     "Some lines may not be in the recording." : {
-
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "కొన్ని వాక్యాలు రికార్డింగ్‌లో లేకపోవచ్చు."
+          }
+        }
+      }
     },
     "Some lines may repeat or come from background noise." : {
-
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "కొన్ని వాక్యాలు పునరావృతం కావచ్చు లేదా నేపథ్య శబ్దం నుంచి వచ్చి ఉండవచ్చు."
+          }
+        }
+      }
     },
     "Some lines may say the opposite of what was said, or call settled what is still open." : {
-
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "కొన్ని వాక్యాలు చెప్పినదానికి వ్యతిరేకంగా ఉండవచ్చు, లేదా ఇంకా తేలనిదాన్ని తేలినట్టు చెప్పవచ్చు."
+          }
+        }
+      }
     },
     "Some questions may not be answered by the recording." : {
-
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "కొన్ని ప్రశ్నలకు రికార్డింగ్‌లో సమాధానం లేకపోవచ్చు."
+          }
+        }
+      }
     },
     "Someone asked · tap Edit to say who" : {
       "localizations" : {
@@ -6723,10 +7643,24 @@
       }
     },
     "The recording may give this to someone else." : {
-
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "రికార్డింగ్ దీన్ని మరొకరికి అప్పగించి ఉండవచ్చు."
+          }
+        }
+      }
     },
     "The recording may say this differently, or as still open." : {
-
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "రికార్డింగ్ దీన్ని వేరేలా, లేదా ఇంకా తేలనిదిగా చెప్పి ఉండవచ్చు."
+          }
+        }
+      }
     },
     "The reminder is saved, but it cannot ring until notifications are on for Summaverick." : {
       "localizations" : {

@@ -2166,6 +2166,12 @@ struct ChatMessage: Codable, Equatable {
     var quiz_asked: [String]? = nil
     /// "health" on a refusal of a question that was itself about health: the next question stays out of the model.
     var kind: String? = nil
+    /// On the question only: the decision-map item Ask was opened from; the question itself is the person's words.
+    var about: About? = nil
+    struct About: Codable, Equatable {
+        let note_id: Int64
+        let key: String
+    }
 }
 
 /// Which earlier turns of a chat go with a new question. The core trims them again to its token budget
@@ -2188,7 +2194,7 @@ enum ChatWindow {
     /// maxChars (whole turns), oldest first in the result, then the question. A turn with no answer (it failed,
     /// or was stopped before any word) is left out whole, so a question is never sent without what followed it.
     /// quizAsked goes on the question: the quiz ids already asked in this chat.
-    static func messages(earlier: [Turn], question: String, quizAsked: [String] = []) -> [ChatMessage] {
+    static func messages(earlier: [Turn], question: String, quizAsked: [String] = [], about: ChatMessage.About? = nil) -> [ChatMessage] {
         var picked: [[ChatMessage]] = []
         var chars = question.count
         for t in earlier.reversed() {
@@ -2203,7 +2209,7 @@ enum ChatWindow {
                                        sources: t.sources.isEmpty ? nil : t.sources, kind: t.kind)])
         }
         return picked.reversed().flatMap { $0 }
-            + [ChatMessage(role: "user", text: question, quiz_asked: quizAsked.isEmpty ? nil : quizAsked)]
+            + [ChatMessage(role: "user", text: question, quiz_asked: quizAsked.isEmpty ? nil : quizAsked, about: about)]
     }
 }
 

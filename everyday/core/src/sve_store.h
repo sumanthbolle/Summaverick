@@ -41,7 +41,8 @@ public:
     bool set_text_column(int64_t id, const char *column, const char *value); // value NULL => SQL NULL
     bool remove(int64_t id);
     std::optional<NoteRow> get(int64_t id);
-    std::vector<NoteListRow> list(const std::string &query, int limit);
+    // ai_only: only notes with AI access (Ask, insights, recent context never read a diary-only entry).
+    std::vector<NoteListRow> list(const std::string &query, int limit, bool ai_only = false);
     // Ask: {id,title,created_at,short_summary,revision_questions} of notes created in [from, to) (epoch seconds; to 0 =
     // all notes), newest first unless oldest_first, at most limit. Never reads the transcripts.
     json note_summaries(int64_t from, int64_t to, int limit, bool oldest_first = false);
@@ -260,10 +261,57 @@ public:
     // The memory's "who" words and its one who link (topic 0: none). No transaction of its own.
     bool set_memory_who(int64_t memory_id, int64_t topic_id, const std::string &who);
 
+    // ---- the decision map (sve_brainmap.h claims) ----
+    // The note's transcript revision (1 for a new note; raised by set_pieces and replace_word), 0 for no note.
+    int64_t note_revision(int64_t note_id);
+    // Replaces the note's map with `graph` (claims_to_json form) and marks it published at `revision`, in one
+    // transaction. False, nothing written, when the note is now at another revision (a word was fixed or the
+    // transcript changed while it was built): the caller builds again. Publishing the same revision again replaces it.
+    bool claims_publish(int64_t note_id, int64_t revision, const json &graph);
+    // The stored map in claims_to_json form plus "state": {"revision","status"} or null when none was built.
+    json claims_stored(int64_t note_id);
+    // Notes whose map is due, newest first: [{"note_id","mode":"build"|"recheck","revision"}]. build: never built, or
+    // built from an older transcript; recheck: a corrected word waits for its check. Only notes with a transcript.
+    json claims_due(int limit);
+    // The words the person fixed in a note: [{"from","to"}], oldest first.
+    json note_corrections(int64_t note_id);
+    // Recordings' published maps for Ask: [{"note_id","title","created_at","graph"}], newest first, at most `limit`.
+    json claims_maps(int limit);
+
     // Deletes everything the assistant stored, in one transaction: profile and other assistant settings,
     // medicines, memory, memories (with sources, links, progress), relations, reminders, tasks, topics and links, person questions,
     // suggestions, decisions, insights, transcript pieces, meaning vectors. Notes and other settings are kept (the host deletes notes). Not nested in begin().
     bool wipe_assistant();
+    // --- diary: written entries next to recordings (one notes row each) ---
+    // A written entry: {title, body, entry_day "YYYY-MM-DD" (default: today, local), entry_tz, lang, ai_access (bool,
+    // default false: diary only), draft_key (that draft goes in the same transaction)}. The body is kept as typed
+    // (paragraphs included), trimmed at both ends. With AI access its paragraphs become passages (start_sec 0).
+    // -1 for an empty body or a bad day.
+    int64_t create_entry(const json &e);
+    // Any of {title, body (written entries only), entry_day, entry_tz, bookmarked, ai_access (written entries only),
+    // draft_key}. New words raise the revision. AI access off removes what AI made from the entry (drop_derived) in the
+    // same transaction; on, or new words with it on, rebuilds the passages. False (nothing changed) for a missing note.
+    bool update_entry(int64_t id, const json &fields);
+    // {id,title,lang,capture,entry_day,entry_tz,created_at,updated_at,duration_seconds,has_audio,bookmarked,
+    // ai_access,revision,body} or null.
+    json diary_entry(int64_t id);
+    // Every entry (recordings too, AI access or not: the diary is the person's own), newest day first. Filter: query
+    // (full text, title and words), day, from_day, to_day, bookmarked, limit (200). Rows as diary_entry, with preview
+    // in place of body.
+    json diary_list(const json &filter);
+    // [{day, entries, bookmarked}] for days in [from_day, to_day] that have an entry (the calendar's dots).
+    json diary_days(const std::string &from_day, const std::string &to_day);
+    // Drafts (see the drafts table). put with an empty title and body deletes the draft.
+    bool draft_put(const std::string &key, const json &draft);
+    json draft_get(const std::string &key);  // or null
+    bool draft_delete(const std::string &key);
+    // Whether AI may read the note (false for a missing note).
+    bool ai_allowed(int64_t note_id);
+    static bool valid_day(const std::string &d);
+    // A written entry's passages: one per paragraph, a long one cut at a space under kDiaryPieceBytes.
+    static constexpr size_t kDiaryPieceBytes = 1500;
+    static json diary_pieces(const std::string &body);
+
 
 private:
     // PRAGMA user_version upgrades, run once per version at open (0 -> 1: pieces conf, facts to memories;
@@ -277,6 +325,8 @@ private:
     json memory_full(json row);  // adds sources and people to a memories row
     bool merge_topics_body(int64_t from, int64_t into);  // no transaction of its own
     bool exec(const char *sql);
+    bool drop_derived(int64_t note_id);
+    bool put_diary_pieces(int64_t note_id, const std::string &body);
     json query_rows(const char *sql, const std::vector<json> &binds);
     bool run(const char *sql, const std::vector<json> &binds, int64_t *last_id = nullptr);
     sqlite3 *db_ = nullptr;

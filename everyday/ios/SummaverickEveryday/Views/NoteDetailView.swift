@@ -5,7 +5,195 @@ import AVFoundation
 import SwiftUI
 import UIKit
 
+/// Any diary entry, from any link: a written entry opens on its words (DiaryEntryView), a recording on its notes
+/// (RecordingDetailView). Decided before either loads, so nothing meant for a recording (section backfill, the
+/// model) ever runs on a written entry.
 struct NoteDetailView: View {
+    let noteID: Int64
+    /// The second to open at (a source link, a reminder). nil = the start.
+    let startAt: Int?
+    @State private var kind: Kind?
+
+    enum Kind { case written, recording, missing }
+
+    init(noteID: Int64, startAt: Int? = nil) {
+        self.noteID = noteID
+        self.startAt = startAt
+    }
+
+    var body: some View {
+        Group {
+            switch kind {
+            case nil: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .written: DiaryEntryView(noteID: noteID)
+            case .recording: RecordingDetailView(noteID: noteID, startAt: startAt)
+            case .missing: ContentUnavailableView("This came from a deleted recording.", systemImage: "trash.slash")
+            }
+        }
+        .task(id: noteID) {
+            guard let e = await CoreEngine.shared.diaryEntry(noteID) else { kind = .missing; return }
+            kind = e.isWritten ? .written : .recording
+        }
+    }
+}
+
+/// A written entry: the person's words first, with Edit, day, bookmark and who can read it within reach. No
+/// processing banner: a written entry is complete the moment it is saved.
+struct DiaryEntryView: View {
+    let noteID: Int64
+    @Environment(\.dismiss) private var dismiss
+    @State private var entry: DiaryEntry?
+    @State private var loaded = false
+    @State private var compose: DiaryComposeRequest?
+    @State private var pickingDay = false
+    @State private var day = Date()
+    @State private var confirmDelete = false
+    @State private var confirmAIOff = false
+    @State private var errorMessage: String?
+    @State private var gateKey = "entry.\(UUID().uuidString)"
+
+    private var presenting: Bool { compose != nil || pickingDay || confirmDelete || confirmAIOff || errorMessage != nil }
+
+    var body: some View {
+        Group {
+            if loaded && entry == nil {
+                ContentUnavailableView("This entry was deleted.", systemImage: "trash.slash")
+            } else if let e = entry {
+                content(e)
+            } else {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .themedPage()
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let e = entry {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button { Task { await setBookmark(!e.isBookmarked) } } label: {
+                        Image(systemName: e.isBookmarked ? "bookmark.fill" : "bookmark").frame(minWidth: 44, minHeight: 44)
+                    }
+                    .accessibilityLabel(Text(e.isBookmarked ? "Remove bookmark" : "Bookmark"))
+                    Button("Edit") { compose = DiaryComposeRequest(editing: e) }
+                    Menu {
+                        Button { day = e.day; pickingDay = true } label: { Label("Change day", systemImage: "calendar") }
+                        Picker("Who can read it", selection: Binding(get: { e.allowsAI }, set: { on in
+                            if on { Task { await setAI(true) } } else { confirmAIOff = true }
+                        })) {
+                            Label("Diary only", systemImage: "lock").tag(false)
+                            Label("Include in Ask & reflections", systemImage: "bubble.left.and.bubble.right").tag(true)
+                        }
+                        Divider()
+                        Button(role: .destructive) { confirmDelete = true } label: { Label("Delete entry", systemImage: "trash") }
+                    } label: {
+                        Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44)
+                    }
+                    .accessibilityLabel(Text("More options"))
+                }
+            }
+        }
+        .sheet(item: $compose, onDismiss: { Task { await load() } }) { DiaryComposer(editing: $0.editing) }
+        .sheet(isPresented: $pickingDay) {
+            NavigationStack {
+                DatePicker("Day", selection: $day, in: ...Date(), displayedComponents: .date)
+                    .datePickerStyle(.graphical)
+                    .padding()
+                    .navigationTitle("Change day")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { pickingDay = false } }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Save") { Task { await setDay(day); pickingDay = false } }
+                        }
+                    }
+            }
+            .presentationDetents([.medium, .large])
+        }
+        .confirmationDialog("Delete this entry?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete entry", role: .destructive) { Task { await delete() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Its words, any unsaved draft and its place in search go from this phone. Copies you exported stay where you put them.")
+        }
+        .confirmationDialog("Keep this entry in your diary only?", isPresented: $confirmAIOff, titleVisibility: .visible) {
+            Button("Diary only") { Task { await setAI(false) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Ask and reflections stop reading it now, and what they made from it is removed. You can still find it by browsing and search.")
+        }
+        .alert("I couldn't save this. Please try again.", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
+            Button("OK", role: .cancel) {}
+        }
+        .task { await load() }
+        .onReceive(NotificationCenter.default.publisher(for: .notesChanged)) { _ in Task { await load() } }
+        .onChange(of: presenting) { _, open in PresentationGate.shared.set(gateKey, open) }
+        .onDisappear { PresentationGate.shared.set(gateKey, false) }
+    }
+
+    private func content(_ e: DiaryEntry) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(dayLine(e)).font(.subheadline.weight(.medium)).foregroundStyle(Theme.secondary)
+                    if !e.title.trimmingCharacters(in: .whitespaces).isEmpty {
+                        Text(e.title).font(.title2.weight(.semibold)).textSelection(.enabled)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                Text(e.body ?? "")
+                    .font(.body)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                Divider()
+                Label(e.allowsAI ? "Ask and reflections can read this entry, on this phone only."
+                                 : "Diary only. Ask and reflections never read this entry.",
+                      systemImage: e.allowsAI ? "bubble.left.and.bubble.right" : "lock")
+                    .font(.footnote).foregroundStyle(Theme.secondary)
+                if e.updated_at > e.created_at + 60 {
+                    Text("Edited \(Date(timeIntervalSince1970: TimeInterval(e.updated_at)).formatted(date: .abbreviated, time: .shortened))")
+                        .font(.footnote).foregroundStyle(Theme.secondary)
+                }
+            }
+            .padding(16)
+        }
+    }
+
+    private func dayLine(_ e: DiaryEntry) -> String {
+        let d = e.day.formatted(.dateTime.weekday(.wide).day().month(.wide).year())
+        guard let t = e.timeOfDay else { return d }
+        return "\(d) · \(t.formatted(date: .omitted, time: .shortened))"
+    }
+
+    private func load() async {
+        entry = await CoreEngine.shared.diaryEntry(noteID)
+        loaded = true
+    }
+
+    private func update(_ fields: [String: Any]) async {
+        if await CoreEngine.shared.updateEntry(noteID, fields) {
+            await load()
+            NotificationCenter.default.post(name: .notesChanged, object: nil)
+            NotificationCenter.default.post(name: .assistantChanged, object: nil)
+        } else {
+            errorMessage = "update"
+        }
+    }
+
+    private func setBookmark(_ on: Bool) async { await update(["bookmarked": on]) }
+    private func setDay(_ d: Date) async { await update(["entry_day": AssistantFormat.ymd(d)]) }
+    private func setAI(_ on: Bool) async { await update(["ai_access": on]) }
+
+    private func delete() async {
+        ProcessingPipeline.shared.forget(noteID: noteID)
+        await CoreEngine.shared.deleteNote(noteID)
+        NotificationCenter.default.post(name: .notesChanged, object: nil)
+        NotificationCenter.default.post(name: .assistantChanged, object: nil)
+        dismiss()
+    }
+}
+
+/// One recording.
+struct RecordingDetailView: View {
     let noteID: Int64
     /// The second to open at (a source link, a reminder). nil = the start.
     let startAt: Int?
@@ -15,8 +203,8 @@ struct NoteDetailView: View {
     @State private var check: NoteCheck.Report?
     /// The outputs are stored and their check has not finished (ProcessingPipeline.checksDue).
     @State private var checksPending = false
-    enum MapMode: Hashable { case flow, graph }
-    @State private var mapMode: MapMode = .flow
+    enum MapMode: Hashable { case decisions, flow, graph }
+    @State private var mapMode: MapMode = .decisions
     @State private var loaded = false
     @State private var pieces: [TranscriptPiece] = []
     @State private var chapters: [Chapter] = []
@@ -292,11 +480,17 @@ struct NoteDetailView: View {
     @ViewBuilder private var content: some View {
         if tab == .map {
             Picker("Show", selection: $mapMode) {
+                Text("Decisions").tag(MapMode.decisions)
                 Text("Flow").tag(MapMode.flow)
                 Text("Graph").tag(MapMode.graph)
             }
             .pickerStyle(.segmented)
-            if mapMode == .flow {
+            if mapMode == .decisions {
+                // Plays here without leaving the map; with the audio gone, the passages' words and times are shown.
+                DecisionMapScreen(noteID: noteID,
+                                  onPlay: audioPath.map { p in { sec in playChapter(p, sec) } },
+                                  onFix: { quote in fixing = FixTarget(text: quote) })
+            } else if mapMode == .flow {
                 NoteFlowView(noteID: noteID, chapters: chapters) { sec in playMoment(noteID, sec) }
             } else {
                 // This recording's map: its centre is the title. Sideways drags turn it; up and down scroll the page.

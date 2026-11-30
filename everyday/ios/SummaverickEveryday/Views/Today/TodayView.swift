@@ -77,14 +77,23 @@ struct TodayView: View {
     @State private var now = Date()
     @State private var showSetup = false
     @State private var medicineCount = 0
+    /// The diary: today's entries, a few from before, and an unsaved new entry (nil: none).
+    @State private var todayEntries: [DiaryEntry] = []
+    @State private var earlierEntries: [DiaryEntry] = []
+    @State private var newDraft: DiaryDraft?
+    @State private var diaryFailed = false
+    @State private var compose: DiaryComposeRequest?
+    @State private var path = NavigationPath()
     @AppStorage(SetupFlow.dayCardDismissedKey) private var dayCardDismissed = false
     @AppStorage("ai.unsupportedShown") private var unsupportedShown = false
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     greeting
+                    captureRow
+                    diarySection
                     if pipeline.isBusy || isFailed || isPaused {
                         StatusBanner(stage: pipeline.stage, line: pipeline.progressLine).clipShape(RoundedRectangle(cornerRadius: 10))
                     }
@@ -122,6 +131,16 @@ struct TodayView: View {
                     .accessibilityLabel(Text("Settings"))
                 }
             }
+            .navigationDestination(for: DiaryRoute.self) { route in
+                switch route {
+                case .diary: DiaryView()
+                case .entry(let id): NoteDetailView(noteID: id)
+                }
+            }
+            .sheet(item: $compose) { req in
+                DiaryComposer(editing: req.editing)
+            }
+            .onChange(of: compose != nil) { _, open in PresentationGate.shared.set("today.compose", open) }
             .refreshable { await reload() }
             .task { await reload() }
             .onReceive(NotificationCenter.default.publisher(for: .assistantChanged)) { _ in Task { await reload() } }
@@ -159,10 +178,13 @@ struct TodayView: View {
 
     // MARK: greeting
 
+    /// The date leads; the greeting and what needs the person follow.
     private var greeting: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(greetingLine).font(.largeTitle.bold()).fixedSize(horizontal: false, vertical: true)
-            Text(subtitle).font(.title3).foregroundStyle(Theme.secondary)
+            Text(now.formatted(.dateTime.weekday(.wide).day().month(.wide))).font(.largeTitle.bold())
+                .fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: "\(greetingLine) · \(needLine)").font(.title3).foregroundStyle(Theme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
@@ -181,11 +203,9 @@ struct TodayView: View {
         }
     }
 
-    private var subtitle: String {
-        let weekday = now.formatted(.dateTime.weekday(.wide))
+    private var needLine: String {
         let n = needCount
-        let need = n == 0 ? String(localized: "Nothing needs you today") : String(localized: "\(n) things need you today")
-        return "\(weekday) · \(need)"
+        return n == 0 ? String(localized: "Nothing needs you today") : String(localized: "\(n) things need you today")
     }
 
     /// Pending suggestions + memories to check + reminders still to come today + open tasks due today or earlier.
@@ -199,6 +219,114 @@ struct TodayView: View {
 
     private var occurrences: [ReminderOccurrence] {
         ReminderOccurrence.upcoming(reminders, now: now, calendar: .current)
+    }
+
+    // MARK: diary
+
+    /// Write leads; Record stays in the tab bar below.
+    private var captureRow: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button { compose = DiaryComposeRequest(editing: nil) } label: {
+                Label(newDraft == nil ? "Write" : "Continue writing", systemImage: "square.and.pencil")
+                    .font(.headline).frame(maxWidth: .infinity, minHeight: 50)
+            }
+            .buttonStyle(.pillProminent)
+            if let d = newDraft {
+                Button { compose = DiaryComposeRequest(editing: nil) } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "doc.text").foregroundStyle(Theme.secondary).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Unsaved entry").font(.subheadline.weight(.semibold))
+                            Text(verbatim: draftExcerpt(d)).font(.footnote).foregroundStyle(Theme.secondary).lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Theme.secondary)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(Text("Not saved to your diary yet"))
+            }
+        }
+    }
+
+    private func draftExcerpt(_ d: DiaryDraft) -> String {
+        let t = d.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !t.isEmpty { return t }
+        return d.body.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+    }
+
+    private var diarySection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Diary").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Spacer()
+                if !todayEntries.isEmpty || !earlierEntries.isEmpty {
+                    NavigationLink(value: DiaryRoute.diary) {
+                        Text("All entries").font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                    }
+                }
+            }
+            if diaryFailed {
+                HStack(spacing: 12) {
+                    Label("I couldn't open your diary.", systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout.weight(.medium)).foregroundStyle(Theme.warning)
+                    Spacer(minLength: 0)
+                    Button("Try again") { Task { await reload() } }.buttonStyle(.pill).frame(minHeight: 44)
+                }
+            } else if loaded && todayEntries.isEmpty && earlierEntries.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("A few words are enough. Entries stay on this phone.").font(.body).foregroundStyle(Theme.secondary)
+                    Button { compose = DiaryComposeRequest(editing: nil) } label: {
+                        Text("Write your first entry").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.pill)
+                }
+                .padding(14)
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+            } else {
+                if !todayEntries.isEmpty { diaryCards(todayEntries, showsDay: false) }
+                if !earlierEntries.isEmpty {
+                    Text("Earlier").font(.headline).foregroundStyle(Theme.secondary).accessibilityAddTraits(.isHeader)
+                    diaryCards(earlierEntries, showsDay: true)
+                }
+            }
+        }
+    }
+
+    private func diaryCards(_ entries: [DiaryEntry], showsDay: Bool) -> some View {
+        VStack(spacing: 0) {
+            ForEach(entries) { e in
+                NavigationLink(value: DiaryRoute.entry(e.id)) {
+                    HStack(spacing: 8) {
+                        DiaryCard(entry: e, showsDay: showsDay)
+                        Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Theme.secondary)
+                            .accessibilityHidden(true)
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if e.id != entries.last?.id { Divider().padding(.leading, 14) }
+            }
+        }
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    /// Today's entries (all of them) and the three before today, read first so the diary never waits on the rest.
+    private func reloadDiary() async {
+        let e = CoreEngine.shared
+        let today = AssistantFormat.ymd(Date())
+        let t = await e.diaryEntries(day: today)
+        let before = Calendar.current.date(byAdding: .day, value: -1, to: Date()).map { AssistantFormat.ymd($0) } ?? today
+        let older = await e.diaryEntries(to: before, limit: 3)
+        diaryFailed = t == nil || older == nil
+        if let t { todayEntries = t }
+        if let older { earlierEntries = older }
+        newDraft = await e.draft(key: "new")
     }
 
     // MARK: sections
@@ -462,6 +590,7 @@ struct TodayView: View {
     // MARK: data
 
     private func reload() async {
+        await reloadDiary()
         let e = CoreEngine.shared
         let s = await e.suggestions(status: "pending")
         await e.backfillRelationReviewsOnce()
@@ -703,5 +832,499 @@ struct BeforeMeetingCard: View {
 
     private func line(_ text: String) -> some View {
         Text(verbatim: "• " + text).font(.body).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+// MARK: - diary
+
+/// What the Today stack pushes for the diary.
+enum DiaryRoute: Hashable {
+    case diary
+    case entry(Int64)
+}
+
+/// What the composer is opened for: a new entry, or an edit of a written one.
+struct DiaryComposeRequest: Identifiable {
+    let editing: DiaryEntry?
+    var id: String { editing.map { "note.\($0.id)" } ?? "new" }
+}
+
+/// One entry on Today or in the diary: day or time, the heading, a short excerpt, and what it holds.
+struct DiaryCard: View {
+    let entry: DiaryEntry
+    /// Today's cards show the time; the diary's rows sit under their day and show it too.
+    var showsDay = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text(when).font(.footnote.weight(.medium)).foregroundStyle(Theme.secondary)
+                Spacer(minLength: 0)
+                if entry.isBookmarked {
+                    Image(systemName: "bookmark.fill").font(.footnote).foregroundStyle(Theme.accent)
+                        .accessibilityLabel(Text("Bookmarked"))
+                }
+                if entry.hasAudio {
+                    Image(systemName: "waveform").font(.footnote).foregroundStyle(Theme.secondary)
+                        .accessibilityLabel(Text("Has audio"))
+                }
+                if !entry.allowsAI {
+                    Image(systemName: "lock").font(.footnote).foregroundStyle(Theme.secondary)
+                        .accessibilityLabel(Text("Diary only"))
+                }
+            }
+            Text(entry.heading).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
+            if let excerpt, !excerpt.isEmpty {
+                Text(excerpt).font(.subheadline).foregroundStyle(Theme.secondary).lineLimit(2)
+                    .multilineTextAlignment(.leading)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var when: String {
+        let time = entry.timeOfDay?.formatted(date: .omitted, time: .shortened)
+        if showsDay {
+            let day = entry.day.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+            return time.map { "\(day) · \($0)" } ?? day
+        }
+        return time ?? entry.day.formatted(.dateTime.weekday(.wide).day().month(.wide))
+    }
+
+    /// The excerpt, without the line already used as the heading.
+    private var excerpt: String? {
+        let text = (entry.preview ?? entry.body ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard entry.title.trimmingCharacters(in: .whitespaces).isEmpty else { return text }
+        var lines = text.split(whereSeparator: \.isNewline).map(String.init)
+        if !lines.isEmpty { lines.removeFirst() }
+        return lines.joined(separator: " ")
+    }
+}
+
+/// Writing an entry. The words are kept as a draft as they are typed (Draft saved shows only after the draft is on
+/// disk), so an interrupted entry comes back at its last durable edit. A draft is never an entry: it stays out of
+/// the diary, search and Ask until Save.
+struct DiaryComposer: View {
+    let editing: DiaryEntry?
+    var onSaved: (Int64) -> Void = { _ in }
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var title = ""
+    @State private var text = ""
+    @State private var day = Date()
+    @State private var includeAI = false
+    @State private var loaded = false
+    @State private var restored = false
+    @State private var status: Status = .idle
+    @State private var draftTask: Task<Void, Never>?
+    @State private var confirmDiscard = false
+    @FocusState private var bodyFocused: Bool
+
+    enum Status: Equatable { case idle, draftSaved, draftFailed, saving, saved, saveFailed }
+
+    private var key: String { editing.map { "note.\($0.id)" } ?? "new" }
+    private var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    /// Only a written entry's words and AI access are edited here (a recording keeps what was said).
+    private var editsWords: Bool { editing?.isWritten ?? true }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if restored {
+                        Label("Your unsaved words are back.", systemImage: "arrow.uturn.backward.circle")
+                            .font(.footnote).foregroundStyle(Theme.secondary)
+                    }
+                    TextField("Title (optional)", text: $title, prompt: Theme.prompt("Title (optional)"), axis: .vertical)
+                        .font(.title3.weight(.semibold))
+                    if editsWords {
+                        TextEditor(text: $text)
+                            .font(.body)
+                            .focused($bodyFocused)
+                            .frame(minHeight: 260)
+                            .scrollContentBackground(.hidden)
+                            .overlay(alignment: .topLeading) {
+                                if text.isEmpty {
+                                    Text("What happened today?").font(.body).foregroundStyle(Theme.secondary)
+                                        .padding(.top, 8).padding(.leading, 5).allowsHitTesting(false)
+                                        .accessibilityHidden(true)
+                                }
+                            }
+                            .accessibilityLabel(Text("Entry"))
+                    }
+                    Divider()
+                    DatePicker("Day", selection: $day, in: ...Date(), displayedComponents: .date)
+                        .frame(minHeight: 44)
+                    if editsWords {
+                        Picker("Who can read it", selection: $includeAI) {
+                            Text("Diary only").tag(false)
+                            Text("Include in Ask & reflections").tag(true)
+                        }
+                        .pickerStyle(.menu)
+                        .frame(minHeight: 44)
+                        Text(includeAI
+                             ? "Ask and reflections can read this entry, on this phone only."
+                             : "Only you can find this entry, by browsing and search. Ask and reflections never read it.")
+                            .font(.footnote).foregroundStyle(Theme.secondary)
+                    }
+                    statusLine
+                }
+                .padding(16)
+            }
+            .themedPage()
+            .navigationTitle(editing == nil ? Text("New entry") : Text("Edit entry"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(editing == nil ? "Close" : "Cancel") { close() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { Task { await save() } }
+                        .disabled(!loaded || (editsWords && isEmpty) || status == .saving || status == .saved)
+                }
+                ToolbarItem(placement: .bottomBar) {
+                    if restored || (editing == nil && !isEmpty) {
+                        Button("Discard", role: .destructive) { confirmDiscard = true }
+                    }
+                }
+            }
+            .confirmationDialog("Discard these words?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+                Button("Discard", role: .destructive) { Task { await discard() } }
+                Button("Keep writing", role: .cancel) {}
+            }
+        }
+        .interactiveDismissDisabled(status == .saving)
+        .task { await load() }
+        .onChange(of: title) { _, _ in scheduleDraft() }
+        .onChange(of: text) { _, _ in scheduleDraft() }
+        .onChange(of: day) { _, _ in scheduleDraft() }
+        .onChange(of: includeAI) { _, _ in scheduleDraft() }
+        // Leaving the app writes the draft at once.
+        .onChange(of: scenePhase) { _, p in if p != .active { draftTask?.cancel(); Task { await writeDraft() } } }
+        .onChange(of: confirmDiscard) { _, open in PresentationGate.shared.set("diary.compose", open) }
+    }
+
+    @ViewBuilder
+    private var statusLine: some View {
+        switch status {
+        case .idle, .saving: EmptyView()
+        case .draftSaved:
+            Label("Draft saved on this phone", systemImage: "checkmark").font(.footnote).foregroundStyle(Theme.secondary)
+        case .draftFailed:
+            Label("I couldn't keep a draft. Save to keep your words.", systemImage: "exclamationmark.triangle.fill")
+                .font(.footnote).foregroundStyle(Theme.warning)
+        case .saved:
+            Label("Saved", systemImage: "checkmark.circle.fill").font(.callout.weight(.semibold)).foregroundStyle(Theme.accent)
+        case .saveFailed:
+            Label("I couldn't save this. Your words are kept as a draft.", systemImage: "exclamationmark.triangle.fill")
+                .font(.footnote).foregroundStyle(Theme.warning)
+        }
+    }
+
+    private func load() async {
+        guard !loaded else { return }
+        let engine = CoreEngine.shared
+        var entry = editing
+        if let e = editing { entry = await engine.diaryEntry(e.id) ?? e }
+        if let e = entry {
+            title = e.title
+            text = e.body ?? ""
+            day = e.day
+            includeAI = e.allowsAI
+        } else {
+            includeAI = AppSettings.shared.diaryIncludesAI
+        }
+        if let d = await engine.draft(key: key) {
+            // An edit's draft older than the entry's last save is out of date.
+            if let e = entry, d.updated_at < e.updated_at {
+                await engine.deleteDraft(key: key)
+            } else {
+                title = d.title
+                if editsWords { text = d.body }
+                if let ymd = d.entry_day, let dd = ReminderScheduler.day(ymd, .current) { day = dd }
+                if editsWords, let ai = d.ai_access { includeAI = ai != 0 }
+                restored = true
+            }
+        }
+        // The edits above are the loaded state, not new typing.
+        try? await Task.sleep(for: .milliseconds(50))
+        loaded = true
+        if editsWords { bodyFocused = true }
+    }
+
+    private func scheduleDraft() {
+        guard loaded, status != .saving, status != .saved else { return }
+        draftTask?.cancel()
+        draftTask = Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            await writeDraft()
+        }
+    }
+
+    private func writeDraft() async {
+        guard loaded, status != .saving, status != .saved else { return }
+        let ok = await CoreEngine.shared.putDraft(key: key, noteID: editing?.id, title: title, body: editsWords ? text : "",
+                                                  day: AssistantFormat.ymd(day), aiAccess: includeAI)
+        // A failed Save keeps its message: the draft is the fallback, not news.
+        if status == .saveFailed { if !ok { status = .draftFailed }; return }
+        if status != .saving && status != .saved { status = ok ? (isEmpty && title.isEmpty ? .idle : .draftSaved) : .draftFailed }
+    }
+
+    private func save() async {
+        draftTask?.cancel()
+        status = .saving
+        let engine = CoreEngine.shared
+        let ymd = AssistantFormat.ymd(day)
+        var savedID: Int64?
+        if let e = editing {
+            var f: [String: Any] = ["title": title, "entry_day": ymd, "draft_key": key]
+            if e.isWritten { f["body"] = text; f["ai_access"] = includeAI }
+            if await engine.updateEntry(e.id, f) { savedID = e.id }
+        } else {
+            savedID = await engine.createEntry(title: title, body: text, day: ymd, aiAccess: includeAI, draftKey: key)
+        }
+        guard let id = savedID else {
+            status = .saveFailed
+            await writeDraft()
+            return
+        }
+        status = .saved
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        NotificationCenter.default.post(name: .notesChanged, object: nil)
+        onSaved(id)
+        try? await Task.sleep(for: .milliseconds(700))
+        dismiss()
+    }
+
+    /// Close keeps the draft (Today offers it back); an untouched edit leaves none.
+    private func close() {
+        draftTask?.cancel()
+        Task {
+            if let e = editing, title == e.title, text == (e.body ?? ""), AssistantFormat.ymd(day) == e.entry_day,
+               includeAI == e.allowsAI {
+                await CoreEngine.shared.deleteDraft(key: key)
+            } else {
+                await writeDraft()
+            }
+            NotificationCenter.default.post(name: .notesChanged, object: nil)
+            dismiss()
+        }
+    }
+
+    private func discard() async {
+        draftTask?.cancel()
+        status = .saved   // no more draft writes
+        await CoreEngine.shared.deleteDraft(key: key)
+        NotificationCenter.default.post(name: .notesChanged, object: nil)
+        dismiss()
+    }
+}
+
+/// The whole diary: grouped by the entry's day, newest first, with search, bookmarks and a calendar to jump to a
+/// day. Pushed in Today's stack, so coming back from an entry keeps the scroll position and the filter.
+struct DiaryView: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var entries: [DiaryEntry] = []
+    @State private var loaded = false
+    @State private var failed = false
+    @State private var query = ""
+    @State private var bookmarkedOnly = false
+    @State private var showCalendar = false
+    @State private var jumpTo: String?
+    @State private var compose: DiaryComposeRequest?
+
+    private var groups: [(day: String, entries: [DiaryEntry])] {
+        var out: [(day: String, entries: [DiaryEntry])] = []
+        for e in entries {
+            if out.last?.day == e.entry_day { out[out.count - 1].entries.append(e) } else { out.append((e.entry_day, [e])) }
+        }
+        return out
+    }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            List {
+                if failed {
+                    Label("I couldn't open your diary.", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(Theme.warning)
+                    Button("Try again") { Task { await reload() } }.frame(minHeight: 44)
+                } else if loaded && entries.isEmpty {
+                    ContentUnavailableView(
+                        query.isEmpty ? (bookmarkedOnly ? "No bookmarks yet" : "Your diary is empty") : "Nothing found",
+                        systemImage: query.isEmpty ? (bookmarkedOnly ? "bookmark" : "book.closed") : "magnifyingglass",
+                        description: Text(query.isEmpty
+                            ? (bookmarkedOnly ? "Bookmark an entry to find it here." : "Write a few words, or record a thought.")
+                            : "Try a different word."))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                }
+                ForEach(groups, id: \.day) { g in
+                    Section {
+                        ForEach(g.entries) { e in
+                            NavigationLink(value: DiaryRoute.entry(e.id)) { DiaryCard(entry: e) }
+                                .swipeActions(edge: .leading) {
+                                    Button { Task { await toggleBookmark(e) } } label: {
+                                        Label(e.isBookmarked ? "Remove bookmark" : "Bookmark",
+                                              systemImage: e.isBookmarked ? "bookmark.slash" : "bookmark")
+                                    }
+                                    .tint(Theme.accent)
+                                }
+                        }
+                    } header: {
+                        Text(AssistantFormat.day(g.day)).font(.subheadline.weight(.semibold))
+                    }
+                    .id(g.day)
+                }
+            }
+            .themedForm()
+            .listStyle(.insetGrouped)
+            .searchable(text: $query, prompt: "Search your diary")
+            .onChange(of: jumpTo) { _, day in
+                guard let day else { return }
+                // The chosen day, or the nearest older day with an entry.
+                if let target = groups.first(where: { $0.day <= day })?.day ?? groups.last?.day {
+                    withAnimation { proxy.scrollTo(target, anchor: .top) }
+                }
+                jumpTo = nil
+            }
+        }
+        .navigationTitle("Diary")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button { bookmarkedOnly.toggle() } label: {
+                    Image(systemName: bookmarkedOnly ? "bookmark.fill" : "bookmark").frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel(Text(bookmarkedOnly ? "Show every entry" : "Show bookmarks only"))
+                Button { showCalendar = true } label: {
+                    Image(systemName: "calendar").frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel(Text("Jump to a day"))
+                Button { compose = DiaryComposeRequest(editing: nil) } label: {
+                    Image(systemName: "square.and.pencil").frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel(Text("Write"))
+            }
+        }
+        .sheet(isPresented: $showCalendar) {
+            DiaryCalendar { jumpTo = $0 }.presentationDetents([.medium, .large])
+        }
+        .sheet(item: $compose) { DiaryComposer(editing: $0.editing) }
+        .onChange(of: showCalendar || compose != nil) { _, open in PresentationGate.shared.set("diary.list", open) }
+        .task { await reload() }
+        .onChange(of: query) { _, _ in Task { await reload() } }
+        .onChange(of: bookmarkedOnly) { _, _ in Task { await reload() } }
+        .onReceive(NotificationCenter.default.publisher(for: .notesChanged)) { _ in Task { await reload() } }
+        .onChange(of: scenePhase) { _, p in if p == .active { Task { await reload() } } }
+    }
+
+    private func reload() async {
+        let rows = await CoreEngine.shared.diaryEntries(query: query, bookmarked: bookmarkedOnly)
+        failed = rows == nil
+        if let rows { entries = rows }
+        loaded = true
+    }
+
+    private func toggleBookmark(_ e: DiaryEntry) async {
+        if await CoreEngine.shared.updateEntry(e.id, ["bookmarked": !e.isBookmarked]) {
+            NotificationCenter.default.post(name: .notesChanged, object: nil)
+        }
+    }
+}
+
+/// A month at a time, a dot under each day with an entry; a tap jumps the diary there.
+struct DiaryCalendar: View {
+    let onPick: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var month = Calendar.current.date(from: Calendar.current.dateComponents([.year, .month], from: Date())) ?? Date()
+    @State private var days: [String: DiaryDay] = [:]
+
+    private var cal: Calendar { Calendar.current }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 12) {
+                HStack {
+                    Button { shift(-1) } label: { Image(systemName: "chevron.left").frame(minWidth: 44, minHeight: 44) }
+                        .accessibilityLabel(Text("Previous month"))
+                    Spacer()
+                    Text(month.formatted(.dateTime.month(.wide).year())).font(.headline).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Button { shift(1) } label: { Image(systemName: "chevron.right").frame(minWidth: 44, minHeight: 44) }
+                        .accessibilityLabel(Text("Next month"))
+                        .disabled(cal.date(byAdding: .month, value: 1, to: month).map { $0 > Date() } ?? true)
+                }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 6) {
+                    ForEach(weekdaySymbols.indices, id: \.self) { i in
+                        Text(weekdaySymbols[i]).font(.caption.weight(.semibold)).foregroundStyle(Theme.secondary)
+                            .accessibilityHidden(true)
+                    }
+                    ForEach(cells.indices, id: \.self) { i in
+                        if let d = cells[i] { dayCell(d) } else { Color.clear.frame(height: 44) }
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(16)
+            .themedPage()
+            .navigationTitle("Jump to a day")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+        }
+        .task(id: month) { await load() }
+    }
+
+    private var weekdaySymbols: [String] {
+        let s = cal.veryShortStandaloneWeekdaySymbols
+        let first = cal.firstWeekday - 1
+        return Array(s[first...] + s[..<first])
+    }
+
+    /// Blank leading cells, then each day of the month.
+    private var cells: [Date?] {
+        guard let range = cal.range(of: .day, in: .month, for: month) else { return [] }
+        let lead = (cal.component(.weekday, from: month) - cal.firstWeekday + 7) % 7
+        return Array(repeating: nil, count: lead) + range.compactMap { cal.date(byAdding: .day, value: $0 - 1, to: month) }
+    }
+
+    private func dayCell(_ d: Date) -> some View {
+        let ymd = AssistantFormat.ymd(d)
+        let info = days[ymd]
+        let future = d > Date()
+        return Button {
+            onPick(ymd)
+            dismiss()
+        } label: {
+            VStack(spacing: 3) {
+                Text(verbatim: "\(cal.component(.day, from: d))")
+                    .font(.body.monospacedDigit().weight(cal.isDateInToday(d) ? .bold : .regular))
+                Circle().fill(info == nil ? Color.clear : Theme.accent).frame(width: 6, height: 6)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(info == nil ? Theme.secondary : Theme.text)
+        .disabled(future)
+        .accessibilityLabel(Text(accessibility(d, info)))
+    }
+
+    private func accessibility(_ d: Date, _ info: DiaryDay?) -> String {
+        let day = d.formatted(.dateTime.weekday(.wide).day().month(.wide))
+        guard let info else { return day }
+        return String(localized: "\(day), \(info.entries) entries")
+    }
+
+    private func shift(_ months: Int) {
+        if let m = cal.date(byAdding: .month, value: months, to: month) { month = m }
+    }
+
+    private func load() async {
+        guard let last = cal.date(byAdding: DateComponents(month: 1, day: -1), to: month) else { return }
+        let rows = await CoreEngine.shared.diaryDays(from: AssistantFormat.ymd(month), to: AssistantFormat.ymd(last))
+        days = Dictionary(rows.map { ($0.day, $0) }, uniquingKeysWith: { a, _ in a })
     }
 }

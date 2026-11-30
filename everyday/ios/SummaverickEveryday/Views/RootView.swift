@@ -17,6 +17,9 @@ final class Router {
     var askDraft: String?
     /// A question to ask as soon as Ask shows it (the Ask Summaverick shortcut). AskView takes and clears it.
     var askNow: String?
+    /// The decision-map item "Ask about this" came from, with its label: AskView shows it and sends it with the next
+    /// question.
+    var askAbout: (about: ChatMessage.About, label: String)?
     var showSettings = false
     var showDeletedRecording = false
 
@@ -24,6 +27,15 @@ final class Router {
     func ask(_ draft: String) {
         openNote = nil
         askDraft = draft
+        tab = .ask
+    }
+
+    /// "Ask about this" on a decision-map item: Ask opens with the item as context and an empty box, so the question
+    /// stays the person's own.
+    func ask(about: ChatMessage.About, label: String) {
+        openNote = nil
+        askAbout = (about, label)
+        askDraft = ""
         tab = .ask
     }
 

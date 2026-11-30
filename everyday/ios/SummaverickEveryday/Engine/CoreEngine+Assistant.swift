@@ -389,6 +389,30 @@ extension CoreEngine {
         return report
     }
 
+    /// The recording's decision map (sve_claims_build): built, or checked again after a corrected word, and
+    /// published for the transcript revision it read. Runs the model (this actor's context).
+    func buildClaims(noteID: Int64, shouldStop: @escaping () -> Bool = { false }) throws -> ClaimsBuildResult {
+        guard let ctx else { throw CoreError.initFailed }
+        try ensureGemmaLoaded()
+        let box = ProgressBox(onProgress: { _, _, _ in }, isCancelled: { Task.isCancelled || shouldStop() })
+        let user = Unmanaged.passUnretained(box).toOpaque()
+        guard let r = decode(ClaimsBuildResult.self, take(sve_claims_build(ctx, noteID, CoreEngine.progressTrampoline, user))) else {
+            throw AssistantError.failed(String(localized: "draw the decision map"))
+        }
+        return r
+    }
+
+    /// The decision map the note's screen draws; nil when it could not be read.
+    nonisolated func claimsMap(noteID: Int64) async -> ClaimMap? {
+        await store { self.decode(ClaimMap.self, self.take(sve_claims_json($0, noteID))) }
+    }
+
+    /// Notes whose decision map is due (never built, out of date, or a corrected word to check), newest first.
+    nonisolated func claimsDue(limit: Int32 = 50) async -> [Int64] {
+        struct Row: Decodable { let note_id: Int64 }
+        return await store { (self.decode([Row].self, self.take(sve_claims_due_json($0, limit))) ?? []).map(\.note_id) }
+    }
+
     /// Whether extraction has run on this note (core flag "extracted.<id>", or the note already has
     /// suggestions or topics). An error counts as yes, so the button is never offered on a guess.
     nonisolated func noteExtracted(_ noteID: Int64) async -> Bool { await store { sve_note_extracted($0, noteID) != 0 } }
