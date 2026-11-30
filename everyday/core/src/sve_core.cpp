@@ -15,6 +15,10 @@
 #include "sve_onepass.h"
 #include "sve_textmatch.h"
 #include "sve_verify.h"
+#include "sve_brainmap.h"
+#include "sve_health.h"
+#include "sve_chat.h"
+#include "sve_suggest.h"
 
 #include <algorithm>
 #include <chrono>
@@ -24,6 +28,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <set>
 #include <memory>
 #include <string>
 #include <thread>
@@ -803,6 +808,149 @@ static bool part_holds(const std::string &part_text, const std::string &line) {
     return in * 10 >= w.size() * 8;
 }
 
+char *sve_claims_build(sve_ctx *ctx, int64_t note_id, sve_progress_cb cb, void *user) {
+    try {
+        const bool stand_in = g_sve_model_reply != nullptr;   // tests: no model on the host
+        if (!ctx || (!ctx->llm && !stand_in)) return nullptr;
+        sve::Store &st = *ctx->store;
+        auto note = st.get(note_id);
+        if (!note || !st.ai_allowed(note_id)) return nullptr;  // diary only: AI never reads it
+        using sve::json;
+        using sve::jint;
+        using sve::jstr;
+        const int64_t revision = st.note_revision(note_id);
+        json pieces = st.pieces(note_id);
+        if (pieces.empty() && note->transcript)
+            for (const auto &part : split_text(*note->transcript, 1200)) pieces.push_back({{"start_sec", 0}, {"text", part}});
+        const json stored = st.claims_stored(note_id);
+        const json state = stored["state"];
+        const bool recheck = state.is_object() && jstr(state, "status") == "recheck" && jint(state, "revision", 0) == revision;
+
+        CancelWatch w{cb, user, false};
+        const sve::ModelFn model = [&](const std::string &phase, const std::string &system, const std::string &prompt,
+                                       int max_out, std::string &reply) {
+            reply.clear();
+            if (w.cancelled) return false;
+            if (stand_in) {
+                if (w.cb && w.cb(phase.c_str(), 0, 1, w.user)) { w.cancelled = true; return false; }
+                const char *r = g_sve_model_reply(phase.c_str(), prompt.c_str());
+                if (!r) return false;
+                reply = r;
+                return true;
+            }
+            sve::Llm &llm = *ctx->llm;
+            const bool ok = llm.complete(llm.apply_template(system, prompt), max_out, reply, watch_cb, &w, phase.c_str(), 0, 1, true);
+            reply = strip_thinking(reply);
+            return ok;
+        };
+
+        sve::ClaimGraph g;
+        if (recheck) {
+            g = sve::claims_from_json(stored);
+        } else {
+            // One proposal per window of the transcript that fits the model with room for its answer.
+            const std::string lang = note->lang.empty() ? "en" : note->lang;
+            const std::string sys = "You draw maps of recordings as JSON. You copy quotes word for word and never state "
+                                    "as done what was only planned.";
+            json seed = json::array();
+            for (const auto &m : st.memory_items({{"note_id", note_id}})) seed.push_back(m);
+            auto count = [&](const std::string &t) { return ctx->llm ? ctx->llm->count_tokens(t) : (int)t.size() / 3 + 1; };
+            const int budget = ctx->llm ? std::max(600, ctx->llm->n_ctx - 2600) : 4000;
+            const std::vector<json> windows = sve::group_windows(pieces, budget, count);
+            int wi = 0;
+            for (const auto &win : windows) {
+                std::string out;
+                if (!model("claims", sys, sve::claims_prompt(win, wi == 0 ? seed : json::array(), sve::language_name(lang)), 2000, out)) {
+                    if (w.cancelled) return dup_str("{\"cancelled\":true}");
+                    ++wi;
+                    continue;   // a failed window adds nothing; the rest still count
+                }
+                const json mj = sve::claims_reply_json(out);
+                const bool parsed = !mj["items"].empty();
+                sve::ClaimGraph part = sve::parse_claims(mj);
+                sve_logf(0, "claims: note %lld window %d: %zu bytes, %s, %zu items, %zu links", (long long)note_id, wi,
+                         out.size(), parsed ? "json" : "no json", part.nodes.size(), part.edges.size());
+                if (!parsed || part.nodes.empty()) sve_logf(0, "claims: reply starts: %.1200s", out.c_str());
+                // Keys stay unique across windows.
+                std::set<std::string> have;
+                for (const auto &n : g.nodes) have.insert(n.key);
+                std::map<std::string, std::string> rename;
+                for (auto &n : part.nodes)
+                    if (have.count(n.key)) { rename[n.key] = n.key + "-w" + std::to_string(wi); n.key = rename[n.key]; }
+                for (auto &n : part.nodes) if (rename.count(n.replaces)) n.replaces = rename[n.replaces];
+                for (auto &e : part.edges) {
+                    if (rename.count(e.from)) e.from = rename[e.from];
+                    if (rename.count(e.to)) e.to = rename[e.to];
+                }
+                g.nodes.insert(g.nodes.end(), part.nodes.begin(), part.nodes.end());
+                g.edges.insert(g.edges.end(), part.edges.begin(), part.edges.end());
+                ++wi;
+            }
+            // A word the person fixed earlier stays marked as theirs in a map built again.
+            for (const auto &c : st.note_corrections(note_id)) {
+                const std::string to = jstr(c, "to");
+                if (to.empty()) continue;
+                for (auto &n : g.nodes)
+                    if ((n.label + " " + n.owner + " " + n.date + " " + n.condition).find(to) != std::string::npos) n.corrected = true;
+            }
+        }
+        sve::ClaimCheckStats stats;
+        sve::check_claims(g, pieces, model, stats);
+        if (w.cancelled) return dup_str("{\"cancelled\":true}");
+        // Health and medicines never come from the model (spec §7.8a): such items stay off the map and out of Ask.
+        const std::vector<std::string> meds = sve::known_med_names(st);
+        for (auto &n : g.nodes) {
+            std::string words = n.label + " " + n.condition + " " + n.owner;
+            for (const auto &e : n.evidence) {
+                words += " " + e.quote;
+                for (const auto &p : pieces)   // who said it ("Doctor: ...") counts too
+                    if (jint(p, "start_sec", -2) == e.start_sec) { words += " " + jstr(p, "text"); break; }
+            }
+            if (sve::health_text(words, meds) || sve::health_gate(words, meds)) { n.verify = "contradicted"; n.why = "health"; }
+        }
+        for (auto &e : g.edges)
+            for (const auto &n : g.nodes)
+                if (n.why == "health" && (e.from == n.key || e.to == n.key)) { e.verify = "contradicted"; e.why = "endpoint"; }
+        const json graph = sve::claims_to_json(g);
+        const bool published = st.claims_publish(note_id, revision, graph);
+        const json view = sve::claims_view(graph);
+        const json r = {{"ok", published}, {"stale", !published && st.note_revision(note_id) != revision},
+                        {"mode", recheck ? "recheck" : "build"}, {"nodes", (int)g.nodes.size()}, {"edges", (int)g.edges.size()},
+                        {"shown", (int)view["nodes"].size()}, {"unchecked", view["unchecked"]},
+                        {"judge_calls", stats.judge_calls}, {"unjudged", stats.unjudged}};
+        return dup_str(r.dump(-1, ' ', false, json::error_handler_t::replace));
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+char *sve_claims_json(sve_ctx *ctx, int64_t note_id) {
+    try {
+        if (!ctx) return nullptr;
+        sve::Store &st = *ctx->store;
+        using sve::json;
+        const json stored = st.claims_stored(note_id);
+        json v = sve::claims_view(stored);
+        const int64_t revision = st.note_revision(note_id);
+        const json state = stored["state"];
+        v["revision"] = revision;
+        v["state"] = !state.is_object() ? "none"
+                     : (sve::jint(state, "revision", 0) == revision && sve::jstr(state, "status") == "published") ? "ready" : "due";
+        return dup_str(v.dump(-1, ' ', false, json::error_handler_t::replace));
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+char *sve_claims_due_json(sve_ctx *ctx, int limit) {
+    try {
+        if (!ctx) return nullptr;
+        return dup_str(ctx->store->claims_due(limit > 0 ? limit : 20).dump());
+    } catch (...) {
+        return nullptr;
+    }
+}
+
 char *sve_verify_note(sve_ctx *ctx, int64_t note_id, sve_progress_cb cb, void *user) {
     try {
         const bool stand_in = g_sve_model_reply != nullptr;   // tests: no model on the host
@@ -1550,6 +1698,61 @@ int sve_note_set_audio_path(sve_ctx *ctx, int64_t id, const char *audio_path) {
     return ctx && audio_path && *audio_path && ctx->store->set_text_column(id, "audio_path", audio_path) ? 0 : -1;
 }
 int sve_note_clear_transcript(sve_ctx *ctx, int64_t id) { return ctx && ctx->store->clear_transcript(id) ? 0 : -1; }
+
+// diary ------------------------------------------------------------------------
+
+static sve::json parse_obj(const char *j) {
+    if (!j) return sve::json::object();
+    sve::json v = sve::json::parse(j, nullptr, false);
+    return v.is_object() ? v : sve::json::object();
+}
+static char *dump_or_null(const sve::json &v) {
+    return v.is_null() ? nullptr : dup_str(v.dump(-1, ' ', false, sve::json::error_handler_t::replace));
+}
+
+int64_t sve_diary_create(sve_ctx *ctx, const char *entry_json) {
+    try {
+        if (!ctx) return -1;
+        const int64_t id = ctx->store->create_entry(parse_obj(entry_json));
+        if (id < 0) sve_logf(1, "diary create: %s", ctx->store->last_error().c_str());
+        return id;
+    } catch (...) { return -1; }
+}
+
+int sve_diary_update(sve_ctx *ctx, int64_t id, const char *fields_json) {
+    try {
+        if (!ctx) return -1;
+        if (ctx->store->update_entry(id, parse_obj(fields_json))) return 0;
+        sve_logf(1, "diary update: %s", ctx->store->last_error().c_str());
+        return -1;
+    } catch (...) { return -1; }
+}
+
+char *sve_diary_entry_json(sve_ctx *ctx, int64_t id) {
+    try { return ctx ? dump_or_null(ctx->store->diary_entry(id)) : nullptr; } catch (...) { return nullptr; }
+}
+
+char *sve_diary_list_json(sve_ctx *ctx, const char *filter_json) {
+    try { return ctx ? dump_or_null(ctx->store->diary_list(parse_obj(filter_json))) : nullptr; } catch (...) { return nullptr; }
+}
+
+char *sve_diary_days_json(sve_ctx *ctx, const char *from_day, const char *to_day) {
+    try {
+        return ctx && from_day && to_day ? dump_or_null(ctx->store->diary_days(from_day, to_day)) : nullptr;
+    } catch (...) { return nullptr; }
+}
+
+int sve_draft_put(sve_ctx *ctx, const char *key, const char *draft_json) {
+    try { return ctx && key && ctx->store->draft_put(key, parse_obj(draft_json)) ? 0 : -1; } catch (...) { return -1; }
+}
+
+char *sve_draft_get_json(sve_ctx *ctx, const char *key) {
+    try { return ctx && key ? dump_or_null(ctx->store->draft_get(key)) : nullptr; } catch (...) { return nullptr; }
+}
+
+int sve_draft_delete(sve_ctx *ctx, const char *key) {
+    try { return ctx && key && ctx->store->draft_delete(key) ? 0 : -1; } catch (...) { return -1; }
+}
 
 static void json_opt(std::string &o, const char *key, const std::optional<std::string> &v) {
     o += "\"";

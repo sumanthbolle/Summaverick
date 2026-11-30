@@ -382,7 +382,7 @@ std::string vocab_correct(const std::string &text, const std::vector<std::string
 Relevant recent_relevant(Store &store, size_t max_bytes) {
     Relevant r;
     r.sources = json::array();
-    auto notes = store.list("", 1);
+    auto notes = store.list("", 1, true);
     if (notes.empty()) return r;
     const auto &n = notes[0];
     std::string out = "From the most recent recording:\n";

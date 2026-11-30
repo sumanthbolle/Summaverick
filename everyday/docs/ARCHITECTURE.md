@@ -111,7 +111,8 @@ SQLite file in Application Support, schema in `core/src/sve_store.cpp`. Full-tex
 
 | Table | Purpose |
 |---|---|
-| `notes` (+ `notes_fts`) | One row per recording: title, lang, duration, audio path, transcript, short summary, detailed notes, revision questions |
+| `notes` (+ `notes_fts`) | One row per diary entry: a recording (title, lang, duration, audio path, transcript, short summary, detailed notes, revision questions) or a written entry (`capture='text'`, its words in `transcript`). Every entry has `entry_day` (the chosen calendar day, a date only, so a time-zone change never moves it), `entry_tz`, `created_at` (the instant it was saved), `updated_at`, `revision`, `bookmarked` and `ai_access` (0: diary only) |
+| `drafts` | A written entry being typed, kept as it is typed (key `new`, or `note.<id>` for an edit, deleted with its note). Never read by the diary list, search or Ask |
 | `settings` | Key/value settings kept by the core |
 | `transcript_pieces` (+ `pieces_fts`) | The ~28 s pieces with start time, for search and "play from here" |
 | `sections` | Per-note section ranges and each section's summary JSON |
@@ -143,6 +144,23 @@ Files on disk:
 | Models and `.resume` files | `ModelManager.modelsDirectory`; `gemma-4-E4B-it-Q4_K_M.gguf`, `mmproj-gemma-4-E4B-it-Q8_0.gguf`; excluded from iCloud backup |
 | Chat history | `Engine/ChatStore.swift` |
 
+### Diary entries and AI access
+
+Today leads with the date, Write and the diary (today's entries, the three before, All entries). The composer
+(`DiaryComposer`, Today) writes a draft 0.4 s after each edit and at once when the app leaves the front; "Draft saved"
+shows only after that write. Save creates the entry and removes the draft in one transaction
+(`Store::create_entry` / `update_entry`). `NoteDetailView` opens a written entry on its words (`DiaryEntryView`) and a
+recording on its notes (`RecordingDetailView`), decided before either loads.
+
+New written entries are **Diary only** unless the person chose otherwise (Settings, or per entry). A diary-only entry
+has no passages and is left out of every AI read in the core: `note_summaries`, `search_pieces(_between)`,
+`search_piece_refs`, `embed_pending`, `claims_due`, `list(…, ai_only)` (insights, recent context), `sve_extract` and
+`sve_claims_build`. Switching an entry to Diary only removes what AI made from it in the same transaction
+(`Store::drop_derived`: passages and vectors, sections, memories it is the only source of, its decision map,
+relations, topic links, pending cards, insights). With AI access its paragraphs become passages (`start_sec` 0).
+Recordings keep AI access; their words and access are not edited from the diary. The app switcher shows
+`PrivacyCover` while the app is not active.
+
 ## 5. Second brain, knowledge graph and Ask
 
 **Memories** (`sve_memory.cpp`, `sve_consolidate.cpp`). Each section yields typed memories with a quote and source. Consolidation merges duplicates, marks superseded or conflicting ones, and scores importance. Low-confidence or health-related memories wait for the person: Keep, Corrected or Wrong (`MemoryReviewCard.swift`). Waiting points show on the map with a "?".
@@ -150,6 +168,33 @@ Files on disk:
 **People and promises.** People are `topics` rows linked through `memory_entities`. A promise is a memory with `who`, `to_whom` and a due date. "Same person?" prompts come from `person_questions`. Today shows reminders, open to-dos, promises and one insight (`Views/Today/TodayView.swift`).
 
 **Knowledge graph.** `sve_brain_map_json` (`sve_brainmap.cpp`) builds `{center, list, branches, links}` for one note or all recordings. `Views/Map/BrainMapView.swift` and `BrainMapLayout.swift` draw it. The owner wants 3D animation and rich styling here (memory note "Mind map design"); treat the current view as the first version. The UI calls it Knowledge graph.
+
+**Decision map** (2026-11-30; `sve_brainmap.h` claims, `sve_claims_build/json/due_json`).
+- **What it shows.** One recording's typed nodes: topics, decisions, actions, open questions, and for a lesson concepts, examples and exceptions. Links between them are directed and short ("if finance approves", "for example"). Every node and link keeps the exact passages that say it, many-to-many. The Map tab's Decisions view (`DecisionMapScreen` in `BrainMapView.swift`):
+  - Decisions are drawn as diamonds, actions as cards with their owner and date.
+  - Conditional links are dashed and labelled with their condition.
+  - Every status is an icon plus words.
+  - The map opens on the main decision and its neighbours; tapping an item opens its branch and its detail: play each passage (or read it when the audio has gone), "Previously …", its links, Fix a word, and Ask about this.
+  - VoiceOver or large text: a list.
+- **Building it.** It runs right after a note's check, with the loaded Gemma: one JSON proposal per window of the transcript. A reply cut off at the token limit is salvaged item by item.
+- **Checking it.** Code checks every proposal first:
+  - The quote must be in the recording.
+  - The label must be about the quote.
+  - Owner and date must be in one sentence that the owner says, is named in, or is addressed in ("Monday" said by another speaker fails).
+  - A condition must be said as one.
+  - Tentative words and "pending" are kept.
+  - Health and medicine items never reach the map.
+
+  A yes/no call (`claims_check`, at most 12 per build, reading the transcript around the item) decides what code cannot. Every structural link is checked in code: assigned to, requires, the if-yes and if-no branches, and an example or exception said as one. Every other link goes to the yes/no call.
+- **Three outcomes.** Supported; contradicted (never drawn); unchecked (no judge or no budget). Unchecked is drawn and marked "Not checked", never shown as passed. A verified sentence can describe a pending decision.
+- **Corrections in the recording.** An explicit correction ("Correction, Priya will review it on Thursday") supersedes the item it corrects. Its links move to the new item, and the old item becomes its history. A conflict with no correction stays as a disputed link.
+- **Storage and revisions.** Tables: `claim_nodes`, `claim_edges`, `claim_evidence`, `claim_state` and `note_corrections`; all of them go with their note.
+  - `notes.revision` rises with new pieces or a fixed word, and a build publishes atomically only for the revision it read. A stale build stores nothing; publishing the same revision again replaces the map.
+  - Fix a word changes the map's labels and passages in place, marks them "You corrected this" and unchecked, and sets the map to recheck. The recheck reruns the checks on the stored graph with no new proposal. The person's correction never disappears on a judge "no".
+- **Due work.** The due list comes from the store (`claims_due`), so it survives relaunch and covers older notes. The resume loop drains it last, newest note first, under the usual heat, foreground and recording rules. Opening the map never runs the model.
+- **Ask.** `add_claim_lines` (`sve_assistant.cpp`) gives the question's matching nodes and up to two links away (cycles stop) to Gemma, labelled like other material, so citations resolve to the passage. The material says that a recorded plan is not something that happened, and gives the latest recorded status, user-corrected and not-checked marks, and earlier versions. "Ask about this" sends the node as `about` with the person's own question.
+- **Tests and measurement.** `core/tests/test_claims.cpp` and `smoke_gemma.sh api` (run_plan: build, interrupt, restart, Ask cites 00:32, Thursday to Wednesday, delete). On the Mac with the real model: `core/tests/devtools/claims_eval.cpp` and `fixtures/budget_decision.txt`, `lesson_photosynthesis.txt`.
+- **Not done yet:** cross-recording supersession and dependencies, preference-scoped skills, the phone measurements.
 
 **Retrieval for Ask** (top priority per the owner).
 - Keyword: FTS5 over notes, pieces and memories, plus `sve_textmatch.cpp` (Telugu and English, mixed and romanised spellings).

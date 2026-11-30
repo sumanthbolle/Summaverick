@@ -516,6 +516,7 @@ final class ProcessingPipeline {
     func recheck(_ id: Int64) {
         checksDue.insert(id)
         UserDefaults.standard.removeObject(forKey: Self.checkFailuresKey(id))
+        UserDefaults.standard.removeObject(forKey: Self.mapFailuresKey(id))   // its map is checked again after it
         ActivityLog.log("check_due", note: id, ["why": "fixed_word"])
         if !isWorking && !resuming { Task { await self.resumeInterrupted() } }
     }
@@ -1793,6 +1794,7 @@ final class ProcessingPipeline {
             NSLog("[sve] note %lld: checked in %.0f s; please check: %@", id, Date().timeIntervalSince(started),
                   report.pleaseCheckParts.joined(separator: ", "))
             NotificationCenter.default.post(name: .notesChanged, object: nil)
+            await mapNote(id)   // the map reads the checked recording; the model is still loaded
         } catch {
             // Tried again by the resume loop, at most maxCheckFailures times; then the note stays unchecked (no
             // verdict is claimed) and the activity log says so.
@@ -1808,6 +1810,77 @@ final class ProcessingPipeline {
                                                        "pending": !givenUp])
             NSLog("[sve] check failed: %@", String(describing: error))
         }
+    }
+
+    // MARK: the decision map
+
+    /// Notes whose decision map is due, as the store last said (sve_claims_due_json: never built, built from an older
+    /// transcript, or a corrected word waiting for its check). Read again at each resume pass and after each map, so
+    /// nothing is kept here that a relaunch could lose. A note whose map failed maxMapFailures times is left out.
+    @ObservationIgnored private var mapsDue: Set<Int64> = []
+
+    func refreshMapsDue() async {
+        let due = await CoreEngine.shared.claimsDue()
+        mapsDue = Set(due.filter { UserDefaults.standard.integer(forKey: Self.mapFailuresKey($0)) < Self.maxMapFailures })
+    }
+
+    nonisolated private static let maxMapFailures = 3
+    nonisolated private static func mapFailuresKey(_ id: Int64) -> String { "mapFailures.\(id)" }
+
+    /// The note's decision map (sve_claims_build), after its check: built from the transcript, or checked again after
+    /// a corrected word; published only for the revision it read. A stop or a hot phone leaves it due; nothing runs
+    /// because someone opened the map.
+    private func mapNote(_ id: Int64) async {
+        let engine = CoreEngine.shared
+        let abort = self.abort
+        guard !abort.isSet, !Self.critical, await quietHeatGate({ abort.isSet }) else {
+            ActivityLog.log("map_skipped", note: id, ["why": abort.isSet ? "stopped" : "hot", "pending": true])
+            return
+        }
+        stage = .checking
+        let started = Date()
+        ActivityLog.log("map_start", note: id)
+        do {
+            let r = try await onBackend {
+                try await engine.buildClaims(noteID: id, shouldStop: { ContinuedWork.beat(); return abort.isSet || Self.critical })
+            }
+            ActivityLog.log("map_end", note: id, ["mode": r.mode, "ok": r.ok, "stale": r.stale, "cancelled": r.cancelled,
+                                                  "shown": r.shown, "unchecked": r.unchecked, "judge_calls": r.judgeCalls,
+                                                  "unjudged": r.unjudged, "pending": !r.ok,
+                                                  "s": Int(Date().timeIntervalSince(started))])
+            if r.ok { UserDefaults.standard.removeObject(forKey: Self.mapFailuresKey(id)) }
+            NSLog("[sve] note %lld: map %@ in %.0f s (%d shown, %d unchecked%@)", id, r.mode, Date().timeIntervalSince(started),
+                  r.shown, r.unchecked, r.stale ? ", stale: built again later" : "")
+        } catch {
+            let failures = UserDefaults.standard.integer(forKey: Self.mapFailuresKey(id)) + 1
+            UserDefaults.standard.set(failures, forKey: Self.mapFailuresKey(id))
+            ActivityLog.log("map_failed", note: id, ["error": String(describing: error), "failures": failures,
+                                                     "pending": failures < Self.maxMapFailures])
+        }
+        await refreshMapsDue()
+        NotificationCenter.default.post(name: .notesChanged, object: nil)
+    }
+
+    /// A due map's turn (from the resume loop): the map alone, under the same rules as a due check.
+    private func runDueMap(_ id: Int64) async {
+        guard !isWorking, ModelManager.shared.isReady else { return }
+        starting = true
+        defer { starting = false }
+        guard await CoreEngine.shared.note(id) != nil else { mapsDue.remove(id); return }   // deleted
+        beginBackground()
+        defer { endBackground() }
+        activeNoteID = nil
+        notesStored = true
+        let abort = self.abort
+        func yields() -> Bool { LiveFirst.yields(recording: LiveTranscriber.shared.liveRunning, runIsLive: false) }
+        let heat = HeatGovernor.shared, start = HeatGovernor.now
+        while !HeatLadder.restOver(level: heat.level, started: start, now: HeatGovernor.now), !abort.isSet, !yields() {
+            do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
+        }
+        guard !abort.isSet, !yields(), heat.level != .paused,
+              (try? await ModelManager.shared.loadIntoCore(backend: await stepBackend())) != nil else { return }   // stays due
+        await mapNote(id)
+        stage = .idle
     }
 
     nonisolated private static let maxCheckFailures = 3
@@ -2919,6 +2992,8 @@ final class ProcessingPipeline {
         var triedTaps: [QueuedTap] = []
         var triedInsights: Set<Int64> = []
         var triedChecks: Set<Int64> = []
+        var triedMaps: Set<Int64> = []
+        await refreshMapsDue()
         defer {
             resuming = false
             finishContinuedWork(tried: tried, triedTaps: triedTaps, triedInsights: triedInsights, triedChecks: triedChecks)
@@ -2929,10 +3004,11 @@ final class ProcessingPipeline {
               ModelManager.shared.isReady, HeatGovernor.shared.level != .paused {
             let tap = TapQueue.next(runnableTaps(tried: triedTaps))
             let id: Int64
-            var insightOnly = false, checkOnly = false
+            var insightOnly = false, checkOnly = false, mapOnly = false
             if let tap { id = tap.noteID } else if let n = nextToResume(tried: tried) { id = n }
             else if let c = checksDue.subtracting(triedChecks).min() { id = c; checkOnly = true }
-            else if let i = insightDue.subtracting(triedInsights).min() { id = i; insightOnly = true } else { break }
+            else if let i = insightDue.subtracting(triedInsights).min() { id = i; insightOnly = true }
+            else if let m = mapsDue.subtracting(triedMaps).subtracting(checksDue).max() { id = m; mapOnly = true } else { break }
             let owned = OvernightList.ownsRun(inOvernightTask: overnightRun != nil, appActive: appIsActive,
                                               continuedTaskHeld: ContinuedWork.shared.isHeld)
             if checkOnly {
@@ -2940,6 +3016,15 @@ final class ProcessingPipeline {
                 triedChecks.insert(id)
                 overnightOwnsRun.set(owned)
                 await runDueCheck(id)
+                overnightOwnsRun.set(false)
+                continue
+            }
+            if mapOnly {
+                // Last of all: decision maps owed to stored notes (a corrected word, an older note), newest first,
+                // each once per pass.
+                triedMaps.insert(id)
+                overnightOwnsRun.set(owned)
+                await runDueMap(id)
                 overnightOwnsRun.set(false)
                 continue
             }
@@ -3496,6 +3581,8 @@ enum PiecesBackfill {
         for n in await engine.notes(limit: 10_000) {
             guard await engine.pieces(n.id).isEmpty, let note = await engine.note(n.id),
                   let t = note.transcript else { continue }
+            // A written entry's passages come from the core, and only with AI access (Store::update_entry).
+            if await engine.diaryEntry(n.id)?.isWritten != false { continue }
             let ps = pieces(transcript: t, durationSeconds: note.duration_seconds)
             guard !ps.isEmpty else { continue }
             if await engine.setPieces(n.id, ps) { any = true } else { allOK = false }

@@ -1930,6 +1930,127 @@ static void run_priya(void) {
     remove(path);
 }
 
+// The handover's decision map, end to end through SQLite, the C API and Ask, with the model stood in: the map is
+// built and checked, drawn with its conditional branches, survives an interrupted build and a restart, takes a
+// corrected word, and Ask answers "Can Ravi order now?" from it, citing 00:32.
+static std::string g_plan_prompt;
+static std::string g_plan_reply;
+static void run_plan(void) {
+    char path[] = "/tmp/sve_plan_XXXXXX";
+    int fd = mkstemp(path);
+    if (fd >= 0) close(fd);
+    remove(path);
+    sve_ctx *ctx = sve_init(path);
+    expect(ctx != nullptr, "plan: context on a file");
+    if (!ctx) return;
+    const json pieces = json::array({{{"start_sec", 12}, {"text", "Priya will review the budget on Friday."}},
+                                     {{"start_sec", 32}, {"text", "Approval is still pending. If finance approves, Ravi will place the order."}},
+                                     {{"start_sec", 50}, {"text", "If finance declines, we'll revise the estimate."}},
+                                     {{"start_sec", 70}, {"text", "Correction, Priya will review it on Thursday."}}});
+    const int64_t note = make_note(ctx, pieces, "Budget sync");
+    g_sve_model_reply = [](const char *phase, const char *prompt) -> const char * {
+        if (!strcmp(phase, "claims")) return R"J({"items":[
+          {"id":"i1","kind":"topic","label":"Budget","quote":"Priya will review the budget on Friday.","at":"00:12"},
+          {"id":"i2","kind":"action","label":"Priya reviews the budget","owner":"Priya","date":"Friday","quote":"Priya will review the budget on Friday.","at":"00:12"},
+          {"id":"i3","kind":"decision","label":"Finance approval","status":"pending","quote":"Approval is still pending.","at":"00:32"},
+          {"id":"i4","kind":"action","label":"Ravi places the order","owner":"Ravi","condition":"finance approves","quote":"If finance approves, Ravi will place the order.","at":"00:32"},
+          {"id":"i5","kind":"action","label":"Revise the estimate","condition":"finance declines","quote":"If finance declines, we'll revise the estimate.","at":"00:50"},
+          {"id":"i6","kind":"action","label":"Priya reviews the budget","owner":"Priya","date":"Thursday","replaces":"i2","quote":"Correction, Priya will review it on Thursday.","at":"01:10"}],
+         "links":[{"from":"i1","to":"i2","relation":"assigned_to","verb":"review assigned to","quote":"Priya will review the budget on Friday.","at":"00:12"},
+          {"from":"i1","to":"i3","relation":"requires","quote":"Approval is still pending. If finance approves, Ravi will place the order.","at":"00:32"},
+          {"from":"i3","to":"i4","relation":"if_yes","verb":"if approved","quote":"If finance approves, Ravi will place the order.","at":"00:32"},
+          {"from":"i3","to":"i5","relation":"if_no","verb":"if declined","quote":"If finance declines, we'll revise the estimate.","at":"00:50"}]})J";
+        if (!strcmp(phase, "claims_check")) return "yes";
+        if (!strcmp(phase, "chat")) {
+            // Answer as the model would, citing the label the material gave the line about Ravi's order.
+            g_plan_prompt = prompt;
+            const std::string p = prompt;
+            std::string label = "S1";
+            const size_t at = p.find("Ravi places the order");
+            if (at != std::string::npos) {
+                const size_t open = p.rfind("[S", at);
+                if (open != std::string::npos) label = p.substr(open + 1, p.find(']', open) - open - 1);
+            }
+            g_plan_reply = "The recorded plan makes the order conditional on finance approval. The latest recorded status is pending. [" + label + "]";
+            return g_plan_reply.c_str();
+        }
+        return "Yes";
+    };
+    json due = take(sve_claims_due_json(ctx, 10));
+    expect(due.size() == 1 && due[0].value("mode", std::string()) == "build", "plan: a new recording's map is due");
+    // 1. Interrupted at its first model call: nothing published, still due.
+    int asked = 0;
+    json r0 = take(sve_claims_build(ctx, note, [](const char *, int, int, void *u) { return ++*static_cast<int *>(u) >= 1 ? 1 : 0; }, &asked));
+    expect(r0.is_object() && r0.value("cancelled", false), "plan: an interrupted build reports cancelled");
+    expect(take(sve_claims_json(ctx, note)).value("state", std::string()) == "none", "plan: nothing published by the interrupted build");
+    sve_free(ctx);
+    // 2. Reopened: the owed build runs.
+    ctx = sve_init(path);
+    if (!ctx) { g_sve_model_reply = nullptr; return; }
+    json r1 = take(sve_claims_build(ctx, note, nullptr, nullptr));
+    expect(r1.value("ok", false) && r1.value("unchecked", -1) == 0, "plan: built, every drawn item checked");
+    json v = take(sve_claims_json(ctx, note));
+    expect(v.value("state", std::string()) == "ready", "plan: the map is ready");
+    bool thursday = false, pending = false, dashed = false;
+    for (const auto &n : v["nodes"]) {
+        if (n["label"] == "Priya reviews the budget")
+            thursday = n["date"] == "Thursday" && n["history"].size() == 1 && n["history"][0]["date"] == "Friday";
+        if (n["label"] == "Finance approval") pending = n["status"] == "pending";
+    }
+    for (const auto &e : v["edges"]) if (e["relation"] == "if_yes") dashed = e["dashed"] == true && e["evidence"][0]["start_sec"] == 32;
+    expect(thursday, "plan: Thursday, with \"Previously Friday\" (00:12) behind it");
+    expect(pending, "plan: finance approval is pending");
+    expect(dashed, "plan: the approved branch is dashed and plays 00:32");
+    expect(take(sve_claims_due_json(ctx, 10)).empty(), "plan: nothing due once published");
+    // Built again at the same revision: one current assertion, not two.
+    take(sve_claims_build(ctx, note, nullptr, nullptr));
+    int reviews = 0;
+    const json again = take(sve_claims_json(ctx, note));
+    for (const auto &n : again["nodes"]) if (n["label"] == "Priya reviews the budget") ++reviews;
+    expect(reviews == 1, "plan: processing again keeps one review card");
+
+    // 3. Ask: "Can Ravi order now?"
+    const json msgs = json::array({{{"role", "user"}, {"text", "Can Ravi order now?"}}});
+    json a = take(sve_assistant_chat(ctx, msgs.dump().c_str(), "en", nullptr, nullptr, nullptr, nullptr));
+    const std::string answer = a.value("answer", std::string());
+    expect(answer.find("conditional on finance approval") != std::string::npos && answer.find("pending") != std::string::npos,
+           "plan: Ask says the order is conditional and approval pending");
+    bool cites = false;
+    for (const auto &src : a.value("sources", json::array())) cites = cites || (src.value("note_id", (int64_t)0) == note && src.value("start_sec", (int64_t)-1) == 32);
+    expect(cites, "plan: Ask cites 00:32");
+    expect(g_plan_prompt.find("a recorded plan is not something that happened") != std::string::npos,
+           "plan: the material says a plan is not proof");
+
+    // 4. The person fixes Thursday to Wednesday; on relaunch the map and Ask agree on Wednesday, marked corrected.
+    expect(sve_note_replace_word(ctx, note, "Thursday", "Wednesday") > 0, "plan: the word is fixed");
+    sve_free(ctx);
+    ctx = sve_init(path);
+    if (!ctx) { g_sve_model_reply = nullptr; return; }
+    v = take(sve_claims_json(ctx, note));
+    expect(v.value("state", std::string()) == "due", "plan: the corrected map waits for its check");
+    due = take(sve_claims_due_json(ctx, 10));
+    expect(due.size() == 1 && due[0].value("mode", std::string()) == "recheck", "plan: a recheck, not a new build");
+    json r2 = take(sve_claims_build(ctx, note, nullptr, nullptr));
+    expect(r2.value("ok", false) && r2.value("mode", std::string()) == "recheck", "plan: rechecked and published");
+    v = take(sve_claims_json(ctx, note));
+    bool wed = false;
+    for (const auto &n : v["nodes"])
+        if (n["label"] == "Priya reviews the budget")
+            wed = n["date"] == "Wednesday" && n["corrected"] == true && n["evidence"][0]["quote"] == "Correction, Priya will review it on Wednesday.";
+    expect(wed && v.value("state", std::string()) == "ready", "plan: the map says Wednesday, user-corrected");
+    const json msgs2 = json::array({{{"role", "user"}, {"text", "When will Priya review the budget?"}}});
+    take(sve_assistant_chat(ctx, msgs2.dump().c_str(), "en", nullptr, nullptr, nullptr, nullptr));
+    expect(g_plan_prompt.find("Wednesday") != std::string::npos && g_plan_prompt.find("The person corrected a word here") != std::string::npos &&
+           g_plan_prompt.find("on Thursday") == std::string::npos,
+           "plan: Ask reads Wednesday from the corrected passage and says it was corrected");
+    // 5. Deleting the recording removes its map from Ask.
+    sve_note_delete(ctx, note);
+    expect(take(sve_claims_json(ctx, note)).value("state", std::string()) == "none", "plan: the deleted recording has no map");
+    g_sve_model_reply = nullptr;
+    sve_free(ctx);
+    remove(path);
+}
+
 int main(int argc, char **argv) {
     const char *mode = argc > 1 ? argv[1] : "transcribe";
     const char *gguf = getenv("SVE_GEMMA"), *mmproj = getenv("SVE_MMPROJ"), *wav = getenv("SVE_TEST_WAV");
@@ -1947,6 +2068,7 @@ int main(int argc, char **argv) {
     if (!strcmp(mode, "api")) {
         run_api(ctx);
         run_priya();
+        run_plan();
         // No context or no model: nothing to load again. (The flag itself needs a failed GPU run: checked on the phone.)
         expect(sve_llm_needs_reload(nullptr) == 0, "needs_reload is off with no context");
         expect(sve_llm_needs_reload(ctx) == 0, "needs_reload is off with no model");

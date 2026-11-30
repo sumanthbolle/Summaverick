@@ -1141,3 +1141,459 @@ private struct MoreList: View {
         }
     }
 }
+
+// MARK: - The recording's decision map (sve_claims_json)
+// What was decided, who does what and when, what depends on what, what is still open: decisions as diamonds, actions
+// as cards with owner and date, short verbs on directed links, conditional links dashed with their condition. Every
+// status is an icon and words, so it reads in grayscale. It opens on the main decision (or key concept) and its
+// neighbours; tapping an item opens its branch and its detail: the passages that say it (play, or the words when the
+// audio has gone), what it replaced ("Previously Friday"), its links, Fix a word and Ask about this. Positions come
+// from the whole map, so opening a branch never moves what is drawn. VoiceOver or large text: the list.
+
+/// Where each item of a decision map sits: layer by layer down from the items nothing links to (a link's target one
+/// layer below its source, cycles broken), in order of appearance within a layer. Pure, for the whole map.
+enum DecisionMapLayout {
+    static let cardW: CGFloat = 164, cardH: CGFloat = 104, colGap: CGFloat = 24, rowGap: CGFloat = 72, margin: CGFloat = 16
+
+    static func layers(_ map: ClaimMap) -> [String: Int] {
+        var layer: [String: Int] = [:]
+        for n in map.nodes { layer[n.key] = 0 }
+        let links = map.edges.filter { !$0.disputed && layer[$0.from] != nil && layer[$0.to] != nil }
+        // Longest path from a source, at most one pass per node: a cycle stops growing there.
+        for _ in 0..<max(1, map.nodes.count) {
+            var changed = false
+            for e in links {
+                let want = (layer[e.from] ?? 0) + 1
+                if want > (layer[e.to] ?? 0), want < map.nodes.count { layer[e.to] = want; changed = true }
+            }
+            if !changed { break }
+        }
+        return layer
+    }
+
+    static func place(_ map: ClaimMap) -> (points: [String: CGPoint], size: CGSize, layers: [String: Int]) {
+        let layer = layers(map)
+        var rows: [Int: [String]] = [:]
+        for n in map.nodes { rows[layer[n.key] ?? 0, default: []].append(n.key) }
+        let widest = rows.values.map(\.count).max() ?? 1
+        let width = margin * 2 + CGFloat(widest) * cardW + CGFloat(max(0, widest - 1)) * colGap
+        var points: [String: CGPoint] = [:]
+        for (r, keys) in rows {
+            let rowWidth = CGFloat(keys.count) * cardW + CGFloat(max(0, keys.count - 1)) * colGap
+            let start = (width - rowWidth) / 2
+            for (i, k) in keys.enumerated() {
+                points[k] = CGPoint(x: start + CGFloat(i) * (cardW + colGap) + cardW / 2,
+                                    y: margin + CGFloat(r) * (cardH + rowGap) + cardH / 2)
+            }
+        }
+        let height = margin * 2 + CGFloat((rows.keys.max() ?? 0) + 1) * cardH + CGFloat(rows.keys.max() ?? 0) * rowGap
+        return (points, CGSize(width: width, height: height), layer)
+    }
+
+    /// What is drawn: the root and its neighbours, and the neighbours of every opened item.
+    static func visible(_ map: ClaimMap, opened: Set<String>) -> Set<String> {
+        var shown: Set<String> = []
+        let start = map.root.isEmpty ? map.nodes.first?.key : map.root
+        for k in opened.union(start.map { [$0] } ?? []) where map.node(k) != nil {
+            shown.insert(k)
+            for e in map.edges(of: k) { shown.insert(e.from); shown.insert(e.to) }
+        }
+        return shown
+    }
+
+    /// The links drawn between drawn items: one layer down. The rest (crossing several layers, or upwards) are listed
+    /// in the item's detail instead, so the drawing stays readable.
+    static func drawnEdges(_ map: ClaimMap, visible: Set<String>, layers: [String: Int]) -> [ClaimEdge] {
+        map.edges.filter { e in
+            visible.contains(e.from) && visible.contains(e.to)
+                && (e.disputed || (layers[e.to] ?? 0) == (layers[e.from] ?? 0) + 1)
+        }
+    }
+}
+
+/// How an item says its kind and status, in words and an icon (never colour alone).
+enum ClaimText {
+    static func kind(_ n: ClaimNode) -> String {
+        switch n.kind {
+        case "decision": return String(localized: "Decision")
+        case "action": return String(localized: "Action")
+        case "topic": return String(localized: "Topic")
+        case "person": return String(localized: "Person")
+        case "question": return String(localized: "Open question")
+        case "concept": return String(localized: "Concept")
+        case "example": return String(localized: "Example")
+        case "exception": return String(localized: "Exception")
+        default: return String(localized: "Idea")
+        }
+    }
+    static func kindIcon(_ n: ClaimNode) -> String {
+        switch n.kind {
+        case "decision": return "diamond"
+        case "action": return "checklist"
+        case "topic": return "tag"
+        case "person": return "person"
+        case "question": return "questionmark.bubble"
+        case "concept": return "lightbulb"
+        case "example": return "text.quote"
+        case "exception": return "exclamationmark.triangle"
+        default: return "sparkles"
+        }
+    }
+    static func statusIcon(_ n: ClaimNode) -> String {
+        if n.verify == "unchecked" { return "exclamationmark.circle" }
+        if n.isConditional { return "arrow.triangle.branch" }
+        if n.status == "pending" { return "hourglass" }
+        if n.modality == "tentative" { return "questionmark.circle" }
+        if n.status == "done" { return "checkmark.circle" }
+        if n.corrected { return "pencil" }
+        return "checkmark.seal"
+    }
+    static func whoWhen(_ n: ClaimNode) -> String {
+        [n.owner, n.date].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+    static func mmss(_ sec: Int) -> String { Duration.seconds(sec).formatted(.time(pattern: .minuteSecond)) }
+}
+
+/// A decision's outline: a diamond.
+struct DiamondShape: Shape {
+    func path(in r: CGRect) -> Path {
+        Path { p in
+            p.move(to: CGPoint(x: r.midX, y: r.minY))
+            p.addLine(to: CGPoint(x: r.maxX, y: r.midY))
+            p.addLine(to: CGPoint(x: r.midX, y: r.maxY))
+            p.addLine(to: CGPoint(x: r.minX, y: r.midY))
+            p.closeSubpath()
+        }
+    }
+}
+
+private struct ClaimCard: View {
+    let node: ClaimNode
+    let selected: Bool
+    let closed: Int   // links not drawn yet: "+N"
+
+    var body: some View {
+        let w = DecisionMapLayout.cardW, h = DecisionMapLayout.cardH
+        let stroke = StrokeStyle(lineWidth: selected ? 2.5 : 1.2, dash: node.isConditional || node.verify == "unchecked" ? [5, 4] : [])
+        VStack(alignment: node.isDecision ? .center : .leading, spacing: 3) {
+            if !node.isDecision {
+                Label(ClaimText.kind(node), systemImage: ClaimText.kindIcon(node))
+                    .font(.caption2).foregroundStyle(Theme.secondary).labelStyle(.titleAndIcon)
+            }
+            Text(verbatim: node.label)
+                .font(node.isDecision ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
+                .foregroundStyle(Theme.text)
+                .multilineTextAlignment(node.isDecision ? .center : .leading)
+                .lineLimit(node.isDecision ? 2 : 3).minimumScaleFactor(0.85)
+            let ww = ClaimText.whoWhen(node)
+            if !ww.isEmpty && !node.isDecision {
+                Text(verbatim: ww).font(.caption).foregroundStyle(Theme.text).lineLimit(1)
+            }
+            if !node.statusText.isEmpty {
+                Label(node.statusText, systemImage: ClaimText.statusIcon(node))
+                    .font(.caption2.weight(.medium)).foregroundStyle(Theme.secondary).lineLimit(2)
+            }
+        }
+        .padding(.horizontal, node.isDecision ? 30 : 10).padding(.vertical, node.isDecision ? 14 : 8)
+        .frame(width: w, height: h, alignment: node.isDecision ? .center : .topLeading)
+        .background {
+            if node.isDecision { DiamondShape().fill(Theme.card) } else { RoundedRectangle(cornerRadius: 12).fill(Theme.card) }
+        }
+        .overlay {
+            if node.isDecision { DiamondShape().stroke(Theme.accent, style: stroke) }
+            else { RoundedRectangle(cornerRadius: 12).stroke(selected ? Theme.accent : Theme.secondary.opacity(0.5), style: stroke) }
+        }
+        .overlay(alignment: .topTrailing) {
+            if closed > 0 {
+                Text(verbatim: "+\(closed)").font(.caption2.weight(.bold)).foregroundStyle(Theme.text)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Theme.chip, in: Capsule())
+                    .offset(x: 4, y: -6)
+                    .accessibilityHidden(true)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: [ClaimText.kind(node), node.label, ClaimText.whoWhen(node), node.statusText]
+            .filter { !$0.isEmpty }.joined(separator: ", ")))
+    }
+}
+
+/// The decision map of one recording, as NoteDetailView's Map tab shows it.
+struct DecisionMapScreen: View {
+    let noteID: Int64
+    /// Plays the recording from a second; nil when its audio has gone (the passages' words are shown instead).
+    let onPlay: ((Int) -> Void)?
+    /// Fix a word in a passage.
+    let onFix: (String) -> Void
+
+    @Environment(Router.self) private var router
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var map: ClaimMap?
+    @State private var loaded = false
+    @State private var opened: Set<String> = []
+    @State private var selected: ClaimNode?
+    @State private var asList = false
+
+    private var listFirst: Bool { voiceOver || typeSize.isAccessibilitySize }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let map, !map.nodes.isEmpty {
+                if !listFirst {
+                    Picker("Show", selection: $asList) {
+                        Text("Map").tag(false)
+                        Text("List").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                }
+                if map.state == "due" {
+                    Label("A corrected word or a newer transcript is being checked. This map may change.", systemImage: "arrow.triangle.2.circlepath")
+                        .font(.footnote).foregroundStyle(Theme.secondary)
+                }
+                if map.unchecked > 0 {
+                    Label("\(map.unchecked) items could not be checked against the recording. They are marked Not checked.",
+                          systemImage: "exclamationmark.circle")
+                        .font(.footnote).foregroundStyle(Theme.secondary)
+                }
+                if asList || listFirst { list(map) } else { drawing(map) }
+            } else if loaded {
+                Text(map?.state == "none" || map == nil
+                     ? "The decision map is drawn after this recording's notes are checked."
+                     : "Nothing to map in this recording yet: no decisions, actions or open questions were found.")
+                    .foregroundStyle(Theme.secondary).padding(.vertical, 16)
+            } else {
+                ProgressView().frame(maxWidth: .infinity).padding(.vertical, 24)
+            }
+        }
+        .task { await load() }
+        .onReceive(NotificationCenter.default.publisher(for: .notesChanged)) { _ in Task { await load() } }
+        .sheet(item: $selected) { node in
+            if let map {
+                ClaimDetailSheet(map: map, node: node, onPlay: onPlay,
+                                 onOpen: { other in selected = nil; Task { try? await Task.sleep(for: .milliseconds(350)); open(other) } },
+                                 onFix: { quote in
+                                     selected = nil
+                                     Task { try? await Task.sleep(for: .milliseconds(450)); onFix(quote) }
+                                 },
+                                 onAsk: {
+                                     selected = nil
+                                     Task {
+                                         try? await Task.sleep(for: .milliseconds(450))
+                                         router.ask(about: .init(note_id: noteID, key: node.key), label: node.label)
+                                     }
+                                 })
+                    .presentationDetents([.medium, .large])
+            }
+        }
+    }
+
+    private func load() async {
+        let m = await CoreEngine.shared.claimsMap(noteID: noteID)
+        map = m
+        loaded = true
+    }
+
+    private func open(_ key: String) {
+        guard let n = map?.node(key) else { return }
+        opened.insert(key)
+        selected = n
+    }
+
+    @ViewBuilder private func drawing(_ map: ClaimMap) -> some View {
+        let placed = DecisionMapLayout.place(map)
+        let visible = DecisionMapLayout.visible(map, opened: opened)
+        let edges = DecisionMapLayout.drawnEdges(map, visible: visible, layers: placed.layers)
+        ScrollView([.horizontal, .vertical]) {
+            ZStack(alignment: .topLeading) {
+                Canvas { ctx, _ in
+                    for e in edges {
+                        guard let a = placed.points[e.from], let b = placed.points[e.to] else { continue }
+                        let from = CGPoint(x: a.x, y: a.y + DecisionMapLayout.cardH / 2)
+                        let to = CGPoint(x: b.x, y: b.y - DecisionMapLayout.cardH / 2)
+                        var path = Path()
+                        if e.disputed {
+                            path.move(to: CGPoint(x: a.x + DecisionMapLayout.cardW / 2, y: a.y))
+                            path.addLine(to: CGPoint(x: b.x - DecisionMapLayout.cardW / 2, y: b.y))
+                        } else {
+                            path.move(to: from)
+                            path.addCurve(to: to, control1: CGPoint(x: from.x, y: from.y + 36), control2: CGPoint(x: to.x, y: to.y - 36))
+                        }
+                        let style = StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: e.dashed ? [6, 5] : (e.disputed ? [2, 4] : []))
+                        ctx.stroke(path, with: .color(Theme.secondary), style: style)
+                        if !e.disputed {   // the arrowhead
+                            var head = Path()
+                            head.move(to: CGPoint(x: to.x - 5, y: to.y - 8))
+                            head.addLine(to: to)
+                            head.addLine(to: CGPoint(x: to.x + 5, y: to.y - 8))
+                            ctx.stroke(head, with: .color(Theme.secondary), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                        }
+                    }
+                }
+                .frame(width: placed.size.width, height: placed.size.height)
+                .accessibilityHidden(true)
+                ForEach(edges) { e in
+                    if let a = placed.points[e.from], let b = placed.points[e.to], !e.label.isEmpty {
+                        Text(verbatim: e.label)
+                            .font(.caption2.weight(.medium)).foregroundStyle(Theme.text)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Theme.background, in: Capsule())
+                            .overlay(Capsule().stroke(Theme.secondary.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: e.dashed ? [3, 3] : [])))
+                            .fixedSize()
+                            .position(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+                            .accessibilityHidden(true)
+                    }
+                }
+                ForEach(map.nodes.filter { visible.contains($0.key) }) { n in
+                    if let p = placed.points[n.key] {
+                        let hidden = map.edges(of: n.key).filter { !visible.contains($0.from) || !visible.contains($0.to) }.count
+                        Button { open(n.key) } label: {
+                            ClaimCard(node: n, selected: selected?.key == n.key, closed: opened.contains(n.key) ? 0 : hidden)
+                        }
+                        .buttonStyle(.plain)
+                        .position(p)
+                        .accessibilityHint(Text("Shows what says it and opens its branch."))
+                    }
+                }
+            }
+            .frame(width: placed.size.width, height: placed.size.height)
+        }
+        .frame(height: min(placed.size.height, 560))
+        .background(Theme.background, in: RoundedRectangle(cornerRadius: 16))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+
+    /// The same map as a list: each item with its status and its links in words.
+    private func list(_ map: ClaimMap) -> some View {
+        let order = map.nodes.sorted { a, b in
+            if (a.key == map.root) != (b.key == map.root) { return a.key == map.root }
+            return false
+        }
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(order) { n in
+                Button { open(n.key) } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label(ClaimText.kind(n), systemImage: ClaimText.kindIcon(n)).font(.caption).foregroundStyle(Theme.secondary)
+                        Text(verbatim: n.label).font(.body.weight(.semibold)).foregroundStyle(Theme.text)
+                        let ww = ClaimText.whoWhen(n)
+                        if !ww.isEmpty { Text(verbatim: ww).font(.subheadline).foregroundStyle(Theme.text) }
+                        if !n.statusText.isEmpty { Label(n.statusText, systemImage: ClaimText.statusIcon(n)).font(.subheadline).foregroundStyle(Theme.secondary) }
+                        ForEach(map.edges.filter { $0.from == n.key }) { e in
+                            if let other = map.node(e.to) {
+                                Text(verbatim: "→ \(e.label) \(other.label)").font(.subheadline).foregroundStyle(Theme.secondary)
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .padding(.vertical, 10)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                Divider()
+            }
+        }
+    }
+}
+
+/// One map item: what says it, what it replaced, its links, Fix a word and Ask about this.
+private struct ClaimDetailSheet: View {
+    let map: ClaimMap
+    let node: ClaimNode
+    let onPlay: ((Int) -> Void)?
+    let onOpen: (String) -> Void
+    let onFix: (String) -> Void
+    let onAsk: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label(ClaimText.kind(node), systemImage: ClaimText.kindIcon(node)).font(.subheadline).foregroundStyle(Theme.secondary)
+                        Text(verbatim: node.label).font(.title3.weight(.semibold))
+                        let ww = ClaimText.whoWhen(node)
+                        if !ww.isEmpty { Text(verbatim: ww) }
+                        if !node.statusText.isEmpty { Label(node.statusText, systemImage: ClaimText.statusIcon(node)).foregroundStyle(Theme.secondary) }
+                    }
+                    .padding(.vertical, 4)
+                    .accessibilityElement(children: .combine)
+                }
+                Section("What was said") {
+                    ForEach(node.evidence, id: \.self) { e in passage(e) }
+                }
+                if !node.history.isEmpty {
+                    Section {
+                        ForEach(node.history, id: \.self) { h in
+                            DisclosureGroup {
+                                ForEach(h.evidence, id: \.self) { e in passage(e) }
+                            } label: {
+                                Text("Previously \(h.date.isEmpty ? h.label : h.date)")
+                            }
+                        }
+                    } footer: {
+                        Text("The speaker corrected this later in the recording.")
+                    }
+                }
+                let links = map.edges(of: node.key)
+                if !links.isEmpty {
+                    Section("Connected") {
+                        ForEach(links) { e in
+                            let otherKey = e.from == node.key ? e.to : e.from
+                            if let other = map.node(otherKey) {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Button { onOpen(otherKey) } label: {
+                                        HStack {
+                                            Text(verbatim: e.from == node.key ? "\(e.label) → \(other.label)" : "\(other.label) → \(e.label)")
+                                                .foregroundStyle(Theme.text)
+                                            Spacer()
+                                            Image(systemName: "chevron.right").foregroundStyle(Theme.secondary).accessibilityHidden(true)
+                                        }
+                                        .frame(minHeight: 44)
+                                    }
+                                    if e.disputed {
+                                        Label("Two passages disagree and the recording doesn't say which stands.", systemImage: "exclamationmark.triangle")
+                                            .font(.footnote).foregroundStyle(Theme.secondary)
+                                    } else if e.verify == "unchecked" {
+                                        Label("Not checked against the recording", systemImage: "exclamationmark.circle")
+                                            .font(.footnote).foregroundStyle(Theme.secondary)
+                                    }
+                                    ForEach(e.evidence, id: \.self) { s in passage(s) }
+                                }
+                            }
+                        }
+                    }
+                }
+                Section {
+                    Button { onAsk() } label: { Label("Ask about this", systemImage: "bubble.left.and.text.bubble.right") }
+                        .frame(minHeight: 44)
+                    if let q = node.evidence.last?.quote, !q.isEmpty {
+                        Button { onFix(q) } label: { Label("Fix a word", systemImage: "character.cursor.ibeam") }
+                            .frame(minHeight: 44)
+                    }
+                }
+            }
+            .navigationTitle(Text(verbatim: node.label))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+
+    /// A passage: play from its second, or its words with the time when the audio has gone.
+    private func passage(_ e: ClaimSpan) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            if let onPlay {
+                Button { onPlay(e.startSec) } label: {
+                    Image(systemName: "play.circle.fill").font(.title2).frame(minWidth: 44, minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Play from \(ClaimText.mmss(e.startSec))"))
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: ClaimText.mmss(e.startSec)).font(.caption.monospacedDigit()).foregroundStyle(Theme.secondary)
+                Text(verbatim: "“\(e.quote)”").font(.callout)
+            }
+        }
+    }
+}

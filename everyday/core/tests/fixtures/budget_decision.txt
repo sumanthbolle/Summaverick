@@ -1,0 +1,4 @@
+[t=12] Priya will review the budget on Friday.
+[t=32] Approval is still pending. If finance approves, Ravi will place the order.
+[t=50] If finance declines, we'll revise the estimate.
+[t=70] Correction, Priya will review it on Thursday.
