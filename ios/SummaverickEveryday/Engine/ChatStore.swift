@@ -158,6 +158,10 @@ final class ChatStore {
         saveNow()
     }
 
+    /// The note may be read by Ask again (a written entry given back AI access): answers citing it are kept again.
+    /// Turns already removed stay removed.
+    func allow(noteID id: Int64) { forgotten.remove(id) }
+
     private static func holdsUnknownWords(_ t: ChatTurn) -> Bool {
         let withoutSources: Bool
         switch t.state {
