@@ -178,7 +178,7 @@ int sve_note_delete(sve_ctx *ctx, int64_t id);
 /* Returns the note as JSON:
  * {"id":1,"title":"…","lang":"en","created_at":1730000000,"duration_seconds":900,
  *  "audio_path":"…"|null,"transcript":"…"|null,
- *  "short_summary":"…"|null,"detailed_notes":"…"|null,"revision_questions":"…"|null} */
+ *  "short_summary":"…"|null,"detailed_notes":"…"|null,"revision_questions":"…"|null,"ai_access":0|1} */
 char *sve_note_get_json(sve_ctx *ctx, int64_t id);
 
 /* Lists notes newest first as a JSON array of {id,title,lang,created_at,duration_seconds,has_audio,preview}.
@@ -191,8 +191,8 @@ char *sve_notes_list_json(sve_ctx *ctx, const char *query, int limit);
  * "draft_key"}. ai_access defaults to false (diary only: never read by Ask, maps, memories or reflections). The draft
  * named by draft_key is removed in the same transaction. Returns the new id, or -1 (empty body, bad day, error). */
 int64_t sve_diary_create(sve_ctx *ctx, const char *entry_json);
-/* Any of {"title","body","entry_day","entry_tz","bookmarked","ai_access","draft_key"} (Store::update_entry): body and
- * ai_access for written entries only. AI access off removes what AI made from the entry at once. 0 ok, -1 nothing
+/* Any of {"title","body","entry_day","entry_tz","bookmarked","ai_access","draft_key"} (Store::update_entry): body for
+ * written entries only. AI access off removes what AI made from the entry at once. 0 ok, -1 nothing
  * changed. */
 int sve_diary_update(sve_ctx *ctx, int64_t id, const char *fields_json);
 /* {id,title,lang,capture,entry_day,entry_tz,created_at,updated_at,duration_seconds,has_audio,bookmarked,ai_access,

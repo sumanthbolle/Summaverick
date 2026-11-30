@@ -2260,10 +2260,13 @@ enum ChatKeep {
         return now - last >= streamSaveInterval
     }
 
-    /// A note deleted: every turn citing it goes, whole, also a summary that cites other notes too, and every turn
-    /// that may hold its words with no sources to tell (holdsUnknownWords).
+    /// A note deleted or withdrawn from AI: the first turn citing it (whole, also a summary that cites other notes
+    /// too) or that may hold its words with no sources to tell (holdsUnknownWords) goes, and so does every turn after
+    /// it in the chat. A later answer was written with the earlier turns as its history, so it may repeat the note's
+    /// words without citing it. The turns before stay.
     static func withoutNote<T>(_ turns: [T], noteID: Int64, sources: (T) -> [Int64], mayHoldNoteWords: (T) -> Bool) -> [T] {
-        turns.filter { !sources($0).contains(noteID) && !mayHoldNoteWords($0) }
+        guard let first = turns.firstIndex(where: { sources($0).contains(noteID) || mayHoldNoteWords($0) }) else { return turns }
+        return Array(turns[..<first])
     }
 
     /// A turn written without sources (the core sends them only with the finished answer): what it drew on is not

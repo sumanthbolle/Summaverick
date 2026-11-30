@@ -106,7 +106,6 @@ TEST(diary_recording_keeps_its_words_and_access) {
     Store s(":memory:");
     int64_t rec = s.create("Lecture", "en", "a.m4a", "heard words", 60);
     CHECK(!s.update_entry(rec, {{"body", "typed over"}}));
-    CHECK(!s.update_entry(rec, {{"ai_access", false}}));
     CHECK(s.update_entry(rec, {{"entry_day", "2026-09-01"}, {"bookmarked", true}}));
     json e = s.diary_entry(rec);
     CHECK_EQ(e["body"].get<std::string>(), std::string("heard words"));
@@ -265,4 +264,23 @@ TEST(diary_pages_reach_every_entry_past_the_first_page) {
     CHECK(std::adjacent_find(sorted.begin(), sorted.end()) == sorted.end());   // no entry twice
     CHECK_EQ(s.diary_list({{"day", oldest}}).size(), (size_t)2);              // the calendar's day, fetched directly
     CHECK(s.diary_list({{"after", {{"entry_day", "x"}}}}).empty());
+}
+
+TEST(diary_recording_diary_only_keeps_its_words_drops_ai_output) {
+    Store s(":memory:");
+    int64_t rec = s.create("Call with Anil", "en", "a.wav", "Anil proposed five.", 30);
+    CHECK(s.set_pieces(rec, json::parse(R"([{"start_sec":0,"text":"Anil proposed five."}])")));
+    CHECK(s.set_text_column(rec, "short_summary", "Anil proposed inviting five."));
+    CHECK(s.set_sections(rec, json::parse(R"([{"idx":0,"first_piece":0,"last_piece":0,"start_sec":0,"end_sec":30,"summary_json":"{}"}])")));
+    CHECK(s.update_entry(rec, {{"ai_access", false}}));
+    CHECK(!s.ai_allowed(rec));
+    CHECK_EQ(s.pieces(rec).size(), (size_t)1);                       // its transcript stays, to read and search
+    CHECK(s.get(rec)->transcript.has_value());
+    CHECK(!s.get(rec)->short_summary.has_value());                    // what the model wrote goes
+    CHECK(s.sections(rec).empty());
+    CHECK(s.search_pieces("Anil", 10).empty());                        // Ask cannot find it
+    for (const auto &n : s.notes_needing_memories(10)) CHECK(n.get<int64_t>() != rec);
+    CHECK_EQ(s.diary_list({{"query", "Anil"}}).size(), (size_t)1);     // the diary can
+    CHECK(s.update_entry(rec, {{"ai_access", true}}));
+    CHECK_EQ(s.search_pieces("Anil", 10).size(), (size_t)1);
 }
