@@ -20,6 +20,8 @@ final class Router {
     /// The decision-map item "Ask about this" came from, with its label: AskView shows it and sends it with the next
     /// question.
     var askAbout: (about: ChatMessage.About, label: String)?
+    /// A file opened in the app from another app: Today shows it in the import sheet and clears this.
+    var importURL: URL?
     var showSettings = false
     var showDeletedRecording = false
 
@@ -153,6 +155,12 @@ struct RootView: View {
         }
         .alert("This came from a deleted recording.", isPresented: $router.showDeletedRecording) {
             Button("OK", role: .cancel) {}
+        }
+        .onOpenURL { url in
+            guard url.isFileURL else { return }
+            router.openNote = nil
+            router.tab = .today
+            router.importURL = url
         }
         .onAppear { handlePendingRoute(); showConsentAskedByShortcut() }
         // A shortcut asked to record before the reminder was acknowledged, and the app came to the front for it.

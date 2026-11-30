@@ -40,7 +40,13 @@ struct Note: Identifiable, Decodable {
     var short_summary: String?
     var detailed_notes: String?
     var revision_questions: String?
+    /// 0: diary only (no AI notes, Ask, memories or map); nil in JSON from before it was sent.
+    var ai_access: Int?
     var createdAt: Date { Date(timeIntervalSince1970: TimeInterval(created_at)) }
+    var allowsAI: Bool { ai_access != 0 }
+    /// Which outputs count as written: all of them for a diary-only recording, which never gets AI notes, so no queue
+    /// (waiting notes, overnight, sections, compression) treats it as unfinished.
+    var outputsDone: [Bool] { OutputKind.allCases.map { allowsAI ? output($0) != nil : true } }
 
     func output(_ kind: OutputKind) -> String? {
         switch kind {

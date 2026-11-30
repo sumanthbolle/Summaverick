@@ -865,7 +865,7 @@ final class ProcessingPipeline {
         defer { settleOvernight(noteID) }
         // Already finished (for example queued twice): nothing to do, and no duplicate suggestions.
         guard WaitingNotes.needsWork(hasTranscript: !(note.transcript ?? "").isEmpty,
-                                     outputs: OutputKind.allCases.map { note.output($0) != nil }) || partsRetry.contains(noteID) else {
+                                     outputs: note.outputsDone) || partsRetry.contains(noteID) else {
             lastFailure[noteID] = nil   // nothing to say: it is done (a cut-off line here read as "couldn't finish")
             RecordingActivities.shared.update(noteID: noteID, .ready, line: note.title, percent: 100)
             // Its notes are stored, but a kill during the extract after them left it never extracted: queued now.
@@ -1563,6 +1563,13 @@ final class ProcessingPipeline {
 
     private func generateOutputs(noteID id: Int64, transcript: String, lang: String, setTitle: Bool) async {
         let engine = CoreEngine.shared
+        // Diary only: the transcript is the entry; no summary, notes, questions, memories, cards, check or map.
+        if let n = await engine.note(id), !n.allowsAI {
+            NSLog("[sve] note %lld: diary only, no AI notes", id)
+            lastFailure[id] = nil
+            stage = .idle
+            return
+        }
         guard ModelManager.shared.isReady else {
             lastFailure[id] = Self.waitingMessage
             stage = .idle
@@ -2522,7 +2529,7 @@ final class ProcessingPipeline {
         let engine = CoreEngine.shared
         guard let note = await engine.note(noteID), let t = note.transcript,
               !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              !WaitingNotes.needsWork(hasTranscript: true, outputs: OutputKind.allCases.map { note.output($0) != nil }) else { return }
+              !WaitingNotes.needsWork(hasTranscript: true, outputs: note.outputsDone) else { return }
         if await engine.pieces(noteID).isEmpty {   // note from before pieces existed
             await engine.setPieces(noteID, PiecesBackfill.pieces(transcript: t, durationSeconds: note.duration_seconds))
         }
@@ -3151,7 +3158,7 @@ final class ProcessingPipeline {
         for id in steppedAside.sorted() where !interrupted.contains(id) {
             guard !overnight.contains(id), let note = await engine.note(id), steppedAside.contains(id),   // its run may have started meanwhile
                   WaitingNotes.needsWork(hasTranscript: !(note.transcript ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                                         outputs: OutputKind.allCases.map { note.output($0) != nil }) else {
+                                         outputs: note.outputsDone) else {
                 steppedAside.remove(id)
                 launchResumes[String(id)] = nil
                 continue
@@ -3257,7 +3264,7 @@ final class ProcessingPipeline {
         guard let note = await engine.note(id), let stored = note.audio_path,
               (stored as NSString).pathExtension.lowercased() == "wav",
               !WaitingNotes.needsWork(hasTranscript: !(note.transcript ?? "").isEmpty,
-                                      outputs: OutputKind.allCases.map { note.output($0) != nil }),
+                                      outputs: note.outputsDone),
               let path = AudioRecorder.existingAudioPath(stored),
               (path as NSString).pathExtension.lowercased() == "wav",
               mayCompress(id, path: path) else { return }
@@ -3279,7 +3286,7 @@ final class ProcessingPipeline {
         // Things may have changed while converting: a recording started, the note was deleted or redone.
         guard mayCompress(id, path: path), let now = await engine.note(id), now.audio_path == stored,
               !WaitingNotes.needsWork(hasTranscript: !(now.transcript ?? "").isEmpty,
-                                      outputs: OutputKind.allCases.map { now.output($0) != nil }),
+                                      outputs: now.outputsDone),
               await engine.setAudioPath(id, m4a.path) else { discard(); return }
         AudioRecorder.removeAudio(atPath: path)
         NotificationCenter.default.post(name: .notesChanged, object: nil)
@@ -3440,7 +3447,7 @@ final class ProcessingPipeline {
         for id in snapshot {
             guard let n = await CoreEngine.shared.note(id) else { continue }   // deleted
             let hasTranscript = !(n.transcript ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            if WaitingNotes.needsWork(hasTranscript: hasTranscript, outputs: OutputKind.allCases.map { n.output($0) != nil }) {
+            if WaitingNotes.needsWork(hasTranscript: hasTranscript, outputs: n.outputsDone) {
                 keep.insert(id)
             }
         }
