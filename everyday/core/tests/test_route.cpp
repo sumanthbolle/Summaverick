@@ -274,7 +274,9 @@ TEST(store_note_summaries_in_a_range) {
         sqlite3 *db = nullptr;
         sqlite3_open(path, &db);
         auto at = [&](int64_t id, int64_t t) {
-            std::string sql = "UPDATE notes SET created_at=" + std::to_string(t) + " WHERE id=" + std::to_string(id);
+            // A note made at t: its diary day moves with it (Ask dates a note by the day it happened).
+            std::string sql = "UPDATE notes SET created_at=" + std::to_string(t) +
+                              ", entry_day=date(" + std::to_string(t) + ",'unixepoch','localtime') WHERE id=" + std::to_string(id);
             sqlite3_exec(db, sql.c_str(), nullptr, nullptr, nullptr);
         };
         at(a, 2000); at(b, 1000); at(c, 3000);
@@ -420,8 +422,8 @@ TEST(store_retrieval_within_a_period) {
         st.set_pieces(b, json::parse(R"([{"start_sec":0,"text":"walnut plan again"}])"));
         sqlite3 *db = nullptr;
         sqlite3_open(path, &db);
-        sqlite3_exec(db, ("UPDATE notes SET created_at=1000 WHERE id=" + std::to_string(a)).c_str(), nullptr, nullptr, nullptr);
-        sqlite3_exec(db, ("UPDATE notes SET created_at=2000 WHERE id=" + std::to_string(b)).c_str(), nullptr, nullptr, nullptr);
+        sqlite3_exec(db, ("UPDATE notes SET created_at=1000, entry_day=date(1000,'unixepoch','localtime') WHERE id=" + std::to_string(a)).c_str(), nullptr, nullptr, nullptr);
+        sqlite3_exec(db, ("UPDATE notes SET created_at=2000, entry_day=date(2000,'unixepoch','localtime') WHERE id=" + std::to_string(b)).c_str(), nullptr, nullptr, nullptr);
         sqlite3_close(db);
         CHECK_EQ(relevant(st, "walnut", 6000).sources.size(), (size_t)2);
         Relevant r = relevant(st, "walnut", 6000, 1500, 2500);

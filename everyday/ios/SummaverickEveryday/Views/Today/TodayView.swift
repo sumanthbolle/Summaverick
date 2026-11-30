@@ -1135,6 +1135,10 @@ struct DiaryView: View {
     @State private var showCalendar = false
     @State private var jumpTo: String?
     @State private var compose: DiaryComposeRequest?
+    /// More entries older than the last one loaded (pages of pageSize).
+    @State private var hasMore = false
+    @State private var loadingMore = false
+    private static let pageSize = 200
 
     private var groups: [(day: String, entries: [DiaryEntry])] {
         var out: [(day: String, entries: [DiaryEntry])] = []
@@ -1178,17 +1182,29 @@ struct DiaryView: View {
                     }
                     .id(g.day)
                 }
+                if hasMore {
+                    HStack { Spacer(); ProgressView(); Spacer() }
+                        .frame(minHeight: 44)
+                        .listRowBackground(Color.clear)
+                        .onAppear { Task { await loadMore() } }
+                }
             }
             .themedForm()
             .listStyle(.insetGrouped)
             .searchable(text: $query, prompt: "Search your diary")
             .onChange(of: jumpTo) { _, day in
                 guard let day else { return }
-                // The chosen day, or the nearest older day with an entry.
-                if let target = groups.first(where: { $0.day <= day })?.day ?? groups.last?.day {
-                    withAnimation { proxy.scrollTo(target, anchor: .top) }
+                Task {
+                    // Older pages load until the chosen day is in the list (or the diary ends there).
+                    while hasMore, let oldest = entries.last?.entry_day, oldest > day {
+                        guard await loadMore() else { break }
+                    }
+                    // The chosen day, or the nearest older day with an entry.
+                    if let target = groups.first(where: { $0.day <= day })?.day ?? groups.last?.day {
+                        withAnimation { proxy.scrollTo(target, anchor: .top) }
+                    }
+                    jumpTo = nil
                 }
-                jumpTo = nil
             }
         }
         .navigationTitle("Diary")
@@ -1221,11 +1237,30 @@ struct DiaryView: View {
         .onChange(of: scenePhase) { _, p in if p == .active { Task { await reload() } } }
     }
 
+    /// The first page again, or as many pages as were shown (a change keeps the place the person scrolled to).
     private func reload() async {
-        let rows = await CoreEngine.shared.diaryEntries(query: query, bookmarked: bookmarkedOnly)
+        let want = max(Self.pageSize, entries.count)
+        let rows = await CoreEngine.shared.diaryEntries(query: query, bookmarked: bookmarkedOnly, limit: want)
         failed = rows == nil
-        if let rows { entries = rows }
+        if let rows {
+            entries = rows
+            hasMore = rows.count == want
+        }
         loaded = true
+    }
+
+    /// The next page. False when it could not be read or there was none.
+    @discardableResult
+    private func loadMore() async -> Bool {
+        guard hasMore, !loadingMore, let last = entries.last else { return false }
+        loadingMore = true
+        defer { loadingMore = false }
+        guard let rows = await CoreEngine.shared.diaryEntries(query: query, bookmarked: bookmarkedOnly,
+                                                               limit: Self.pageSize, after: last) else { return false }
+        let known = Set(entries.map(\.id))
+        entries += rows.filter { !known.contains($0.id) }
+        hasMore = rows.count == Self.pageSize
+        return !rows.isEmpty
     }
 
     private func toggleBookmark(_ e: DiaryEntry) async {

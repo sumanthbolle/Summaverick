@@ -198,7 +198,8 @@ int sve_diary_update(sve_ctx *ctx, int64_t id, const char *fields_json);
 /* {id,title,lang,capture,entry_day,entry_tz,created_at,updated_at,duration_seconds,has_audio,bookmarked,ai_access,
  * revision,body}, or NULL for a missing note. */
 char *sve_diary_entry_json(sve_ctx *ctx, int64_t id);
-/* Every entry, newest day first: filter {"query","day","from_day","to_day","bookmarked","limit"}. Rows as
+/* Every entry, newest day first: filter {"query","day","from_day","to_day","bookmarked","limit","after"} (after: the
+ * last row's {"entry_day","created_at","id"}, for the next page). Rows as
  * sve_diary_entry_json with "preview" in place of "body". */
 char *sve_diary_list_json(sve_ctx *ctx, const char *filter_json);
 /* [{"day","entries","bookmarked"}] for days in [from_day, to_day] with an entry. */
