@@ -296,8 +296,8 @@ public:
     // ai_access,revision,body} or null.
     json diary_entry(int64_t id);
     // Every entry (recordings too, AI access or not: the diary is the person's own), newest day first. Filter: query
-    // (full text, title and words), day, from_day, to_day, bookmarked, limit (200). Rows as diary_entry, with preview
-    // in place of body.
+    // (full text, title and words), day, from_day, to_day, bookmarked, limit (200), after ({entry_day, created_at, id}
+    // of the last row of the page before: the next page). Rows as diary_entry, with preview in place of body.
     json diary_list(const json &filter);
     // [{day, entries, bookmarked}] for days in [from_day, to_day] that have an entry (the calendar's dots).
     json diary_days(const std::string &from_day, const std::string &to_day);

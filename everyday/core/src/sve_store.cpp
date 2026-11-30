@@ -13,6 +13,12 @@ namespace sve {
 // is per connection.
 static const char *kWal = "PRAGMA journal_mode=WAL";
 static const char *kForeignKeys = "PRAGMA foreign_keys=ON";
+// When an entry happened, for date-scoped recall: the save instant while the entry is still on the local day it was
+// saved, else noon (local) of its chosen day (a backdated or re-dated entry; noon keeps it inside that day across
+// daylight-saving changes). `n` is the notes alias.
+#define SVE_OCCURRED_AT \
+    "(CASE WHEN n.entry_day IS NULL OR n.entry_day=date(n.created_at,'unixepoch','localtime') THEN n.created_at " \
+    "ELSE CAST(strftime('%s', n.entry_day || ' 12:00:00', 'utc') AS INTEGER) END)"
 
 static const char *kSchema = R"SQL(
 CREATE TABLE IF NOT EXISTS notes (
@@ -969,16 +975,21 @@ json Store::search_pieces_between(const std::string &q, int64_t from, int64_t to
     return query_rows(
         "SELECT p.note_id AS note_id, n.title AS title, p.start_sec AS start_sec, p.text AS text "
         "FROM pieces_fts f JOIN transcript_pieces p ON p.rowid=f.rowid JOIN notes n ON n.id=p.note_id "
-        "WHERE pieces_fts MATCH ? AND n.ai_access=1 AND n.created_at >= ? AND n.created_at < ? ORDER BY bm25(pieces_fts) LIMIT ?",
+        "WHERE pieces_fts MATCH ? AND n.ai_access=1 AND " SVE_OCCURRED_AT " >= ? AND " SVE_OCCURRED_AT " < ? "
+        "ORDER BY bm25(pieces_fts) LIMIT ?",
         {fq, from, to, limit});
 }
 
 json Store::note_summaries(int64_t from, int64_t to, int limit, bool oldest_first) {
     const std::string order = oldest_first ? "ASC" : "DESC";
-    const std::string cols = "SELECT id,title,created_at,short_summary,revision_questions FROM notes WHERE ai_access=1 ";
-    if (to == 0) return query_rows((cols + "ORDER BY created_at " + order + ", id " + order + " LIMIT ?").c_str(), {limit});
-    return query_rows((cols + "AND created_at >= ? AND created_at < ? ORDER BY created_at " + order + ", id " + order + " LIMIT ?").c_str(),
-                      {from, to, limit});
+    // created_at here is when the entry happened (SVE_OCCURRED_AT): Ask dates and filters by it.
+    const std::string at = SVE_OCCURRED_AT;
+    const std::string cols = "SELECT n.id AS id, n.title AS title, " + at +
+                             " AS created_at, n.short_summary AS short_summary, n.revision_questions AS revision_questions "
+                             "FROM notes n WHERE n.ai_access=1 ";
+    const std::string tail = "ORDER BY " + at + " " + order + ", n.id " + order + " LIMIT ?";
+    if (to == 0) return query_rows((cols + tail).c_str(), {limit});
+    return query_rows((cols + "AND " + at + " >= ? AND " + at + " < ? " + tail).c_str(), {from, to, limit});
 }
 
 // suggestions ----------------------------------------------------------------
@@ -2207,6 +2218,16 @@ json Store::diary_list(const json &f) {
         binds.push_back(d);
     }
     if (bget(f, "bookmarked", false)) sql += " AND n.bookmarked=1";
+    // A page after another: entries strictly older than the last row shown (the list's own order).
+    const json after = jget(f, "after");
+    if (after.is_object()) {
+        const std::string d = sget(after, "entry_day");
+        const json c = jget(after, "created_at"), i = jget(after, "id");
+        if (!valid_day(d) || !c.is_number_integer() || !i.is_number_integer()) { err_ = "bad cursor"; return json::array(); }
+        sql += std::string(" AND (") + kEntryDay + "<? OR (" + kEntryDay +
+               "=? AND (n.created_at<? OR (n.created_at=? AND n.id<?))))";
+        for (const json &b : {json(d), json(d), c, c, i}) binds.push_back(b);
+    }
     sql += std::string(" ORDER BY ") + kEntryDay + " DESC, n.created_at DESC, n.id DESC LIMIT ?";
     binds.push_back(std::max<int64_t>(1, (jget(f, "limit").is_number_integer() ? jget(f, "limit").get<int64_t>() : 200)));
     return query_rows(sql.c_str(), binds);

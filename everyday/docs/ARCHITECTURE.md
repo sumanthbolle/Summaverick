@@ -157,7 +157,12 @@ has no passages and is left out of every AI read in the core: `note_summaries`, 
 `search_piece_refs`, `embed_pending`, `claims_due`, `list(…, ai_only)` (insights, recent context), `sve_extract` and
 `sve_claims_build`. Switching an entry to Diary only removes what AI made from it in the same transaction
 (`Store::drop_derived`: passages and vectors, sections, memories it is the only source of, its decision map,
-relations, topic links, pending cards, insights). With AI access its paragraphs become passages (`start_sec` 0).
+relations, topic links, pending cards, insights). With AI access its paragraphs become passages (`start_sec` 0). Withdrawing AI access first removes, from Ask's saved chats, every turn that cited
+the entry or may hold its words, and drops an answer from it still being written (`ChatStore.forget`), so no earlier
+turn carries its words into a follow-up. Date-scoped recall (`search_pieces_between`, `note_summaries`) dates an entry
+by when it happened (`SVE_OCCURRED_AT`: the save instant while it is on the day it was saved, else noon of its chosen
+day), the same day the diary shows. The diary timeline loads pages of 200 (`after` cursor); a calendar jump loads
+pages until the chosen day is in the list.
 Recordings keep AI access; their words and access are not edited from the diary. The app switcher shows
 `PrivacyCover` while the app is not active.
 

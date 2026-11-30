@@ -1,4 +1,5 @@
 #include "check.h"
+#include <algorithm>
 #include <sqlite3.h>
 #include <cstdio>
 #include <ctime>
@@ -202,3 +203,66 @@ TEST(diary_migrates_an_older_store_in_place) {
     for (const char *suf : {"", "-wal", "-shm"}) std::remove((std::string(path) + suf).c_str());
 }
 
+
+TEST(diary_backdated_entry_is_found_by_its_day_in_ask) {
+    Store s(":memory:");
+    int64_t id = write(s, "Planted the neem sapling with Appa.", true, "2026-10-02");
+    CHECK(id > 0);
+    // Local midnight to midnight of 2 October, as Ask's date route asks for it.
+    struct tm tm0 = {};
+    tm0.tm_year = 2026 - 1900; tm0.tm_mon = 9; tm0.tm_mday = 2; tm0.tm_isdst = -1;
+    const int64_t from = (int64_t)mktime(&tm0);
+    struct tm tm1 = tm0; tm1.tm_mday = 3; tm1.tm_isdst = -1;
+    const int64_t to = (int64_t)mktime(&tm1);
+    CHECK_EQ(s.search_pieces_between("neem", from, to, 10).size(), (size_t)1);
+    json sums = s.note_summaries(from, to, 10);
+    CHECK_EQ(sums.size(), (size_t)1);
+    if (!sums.empty()) { CHECK(sums[0]["created_at"].get<int64_t>() >= from); CHECK(sums[0]["created_at"].get<int64_t>() < to); }
+    // Today's range no longer holds it.
+    const int64_t now = (int64_t)time(nullptr);
+    CHECK(s.search_pieces_between("neem", now - 86400, now + 86400, 10).empty());
+    // Moved to 5 October: found there, not on the 2nd.
+    CHECK(s.update_entry(id, {{"entry_day", "2026-10-05"}}));
+    CHECK(s.search_pieces_between("neem", from, to, 10).empty());
+    CHECK(s.note_summaries(from, to, 10).empty());
+    struct tm tm5 = tm0; tm5.tm_mday = 5; tm5.tm_isdst = -1;
+    struct tm tm6 = tm0; tm6.tm_mday = 6; tm6.tm_isdst = -1;
+    CHECK_EQ(s.search_pieces_between("neem", (int64_t)mktime(&tm5), (int64_t)mktime(&tm6), 10).size(), (size_t)1);
+    // An entry still on the day it was saved keeps its exact instant.
+    int64_t today = write(s, "Tea with Ravi.", true);
+    json t = s.note_summaries(now - 86400, now + 86400, 10);
+    CHECK_EQ(t.size(), (size_t)1);
+    if (!t.empty()) CHECK_EQ(t[0]["id"].get<int64_t>(), today);
+}
+
+TEST(diary_pages_reach_every_entry_past_the_first_page) {
+    Store s(":memory:");
+    // 501 entries, one a day back from 2026-11-30, plus two on the oldest day.
+    for (int i = 0; i < 501; ++i) {
+        struct tm tm = {};
+        tm.tm_year = 2026 - 1900; tm.tm_mon = 10; tm.tm_mday = 30 - i; tm.tm_hour = 12; tm.tm_isdst = -1;
+        mktime(&tm);
+        char b[11];
+        std::strftime(b, sizeof b, "%Y-%m-%d", &tm);
+        CHECK(write(s, "entry " + std::to_string(i), false, b) > 0);
+    }
+    const std::string oldest = s.diary_list({{"limit", 1000}}).back()["entry_day"].get<std::string>();
+    CHECK(write(s, "second on the oldest day", false, oldest) > 0);
+    std::vector<int64_t> seen;
+    json after;
+    for (int page = 0; page < 20; ++page) {
+        json f = {{"limit", 200}};
+        if (!after.is_null()) f["after"] = after;
+        json rows = s.diary_list(f);
+        for (const auto &r : rows) seen.push_back(r["id"].get<int64_t>());
+        if (rows.size() < 200) break;
+        const json &last = rows.back();
+        after = {{"entry_day", last["entry_day"]}, {"created_at", last["created_at"]}, {"id", last["id"]}};
+    }
+    CHECK_EQ(seen.size(), (size_t)502);
+    std::vector<int64_t> sorted = seen;
+    std::sort(sorted.begin(), sorted.end());
+    CHECK(std::adjacent_find(sorted.begin(), sorted.end()) == sorted.end());   // no entry twice
+    CHECK_EQ(s.diary_list({{"day", oldest}}).size(), (size_t)2);              // the calendar's day, fetched directly
+    CHECK(s.diary_list({{"after", {{"entry_day", "x"}}}}).empty());
+}

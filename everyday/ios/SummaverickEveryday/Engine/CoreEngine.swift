@@ -558,21 +558,30 @@ actor CoreEngine {
     }
 
     /// Any of title, body, entry_day, bookmarked, ai_access, draft_key (Store::update_entry). False: nothing changed.
+    /// AI access withdrawn: Ask's chats lose every turn that cited the entry or may hold its words (and an answer
+    /// still being written from it is dropped when it arrives) before the store stops AI reading it, so no earlier
+    /// turn can carry its words into a follow-up. Given back: answers citing it may be kept again.
     nonisolated func updateEntry(_ id: Int64, _ fields: [String: Any]) async -> Bool {
         var f = fields
         if f["entry_day"] != nil { f["entry_tz"] = TimeZone.current.identifier }
+        let ai = f["ai_access"] as? Bool
+        if ai == false, await diaryEntry(id)?.allowsAI != false { await MainActor.run { ChatStore.shared.forget(noteID: id) } }
         let json = jsonString(f)
-        return await store { sve_diary_update($0, id, json) == 0 }
+        let ok = await store { sve_diary_update($0, id, json) == 0 }
+        if ok, ai == true { await MainActor.run { ChatStore.shared.allow(noteID: id) } }
+        return ok
     }
 
     nonisolated func diaryEntry(_ id: Int64) async -> DiaryEntry? {
         await store { self.decode(DiaryEntry.self, self.take(sve_diary_entry_json($0, id))) }
     }
 
-    /// nil when the read failed (an empty diary is []).
+    /// One page, newest day first (after: the last entry of the page before). nil when the read failed (an empty
+    /// diary is []).
     nonisolated func diaryEntries(query: String = "", day: String? = nil, from: String? = nil, to: String? = nil,
-                                  bookmarked: Bool = false, limit: Int = 500) async -> [DiaryEntry]? {
+                                  bookmarked: Bool = false, limit: Int = 200, after: DiaryEntry? = nil) async -> [DiaryEntry]? {
         var f: [String: Any] = ["query": query, "bookmarked": bookmarked, "limit": limit]
+        if let after { f["after"] = ["entry_day": after.entry_day, "created_at": after.created_at, "id": after.id] }
         if let day { f["day"] = day }
         if let from { f["from_day"] = from }
         if let to { f["to_day"] = to }
