@@ -1,6 +1,9 @@
 // Today (spec §6.1): greeting, suggestions waiting for a Yes, memories to check, reminders for the next few days,
 // open to-dos, one insight, and a bar that jumps to Ask.
+import AVFoundation
+import CryptoKit
 import SwiftUI
+import UniformTypeIdentifiers
 import UserNotifications
 
 /// One time a reminder goes off, for the Reminders list.
@@ -84,6 +87,11 @@ struct TodayView: View {
     @State private var diaryFailed = false
     @State private var compose: DiaryComposeRequest?
     @State private var path = NavigationPath()
+    @State private var picking = false
+    @State private var importing: ImportCandidate?
+    @State private var importFailure: DiaryImport.Failure?
+    /// One bookmarked entry worth reopening (Worth revisiting), or nil.
+    @State private var revisit: DiaryEntry?
     @AppStorage(SetupFlow.dayCardDismissedKey) private var dayCardDismissed = false
     @AppStorage("ai.unsupportedShown") private var unsupportedShown = false
 
@@ -138,9 +146,24 @@ struct TodayView: View {
                 }
             }
             .sheet(item: $compose) { req in
-                DiaryComposer(editing: req.editing)
+                DiaryComposer(editing: req.editing, prefill: req.prefill)
             }
-            .onChange(of: compose != nil) { _, open in PresentationGate.shared.set("today.compose", open) }
+            .fileImporter(isPresented: $picking, allowedContentTypes: DiaryImport.types, allowsMultipleSelection: false) { result in
+                if case .success(let urls) = result, let url = urls.first { prepareImport(url) }
+            }
+            .sheet(item: $importing) { c in
+                ImportSheet(candidate: c) { id in path.append(DiaryRoute.entry(id)) }
+            }
+            .alert(importFailure?.message ?? "", isPresented: Binding(get: { importFailure != nil }, set: { if !$0 { importFailure = nil } })) {
+                Button("OK", role: .cancel) {}
+            }
+            // A file opened in Summaverick from another app (Files, Voice Memos' Save to Files, Mail).
+            .onChange(of: router.importURL) { _, _ in takeOpenedFile() }
+            // A file handed over while locked waits: nothing about it (name, words) shows before unlock.
+            .onChange(of: lock.isLocked) { _, _ in takeOpenedFile() }
+            .onChange(of: compose != nil || picking || importing != nil || importFailure != nil) { _, open in
+                PresentationGate.shared.set("today.compose", open)
+            }
             .refreshable { await reload() }
             .task { await reload() }
             .onReceive(NotificationCenter.default.publisher(for: .assistantChanged)) { _ in Task { await reload() } }
@@ -226,11 +249,11 @@ struct TodayView: View {
     /// Write leads; Record stays in the tab bar below.
     private var captureRow: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Button { compose = DiaryComposeRequest(editing: nil) } label: {
-                Label(newDraft == nil ? "Write" : "Continue writing", systemImage: "square.and.pencil")
-                    .font(.headline).frame(maxWidth: .infinity, minHeight: 50)
+            // Write and Import side by side, in the same places every visit; stacked at accessibility text sizes.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { writeButton; importButton }
+                VStack(spacing: 10) { writeButton; importButton }
             }
-            .buttonStyle(.pillProminent)
             if let d = newDraft {
                 Button { compose = DiaryComposeRequest(editing: nil) } label: {
                     HStack(spacing: 10) {
@@ -251,6 +274,47 @@ struct TodayView: View {
                 .accessibilityHint(Text("Not saved to your diary yet"))
             }
         }
+    }
+
+    private func takeOpenedFile() {
+        guard !lock.isLocked, let url = router.importURL else { return }
+        router.importURL = nil
+        prepareImport(url)
+    }
+
+    private func prepareImport(_ url: URL) {
+        Task {
+            let result = await Task.detached(priority: .userInitiated) { DiaryImport.prepare(url) }.value
+            // A file another app handed over sits in the app's Inbox: the app's own copy, removed once read.
+            if url.path.contains("/Documents/Inbox/") { try? FileManager.default.removeItem(at: url) }
+            switch result {
+            case .success(let c): importing = c
+            case .failure(let f): importFailure = f
+            }
+        }
+    }
+
+    private var writeButton: some View {
+        Button { compose = DiaryComposeRequest(editing: nil) } label: {
+            Label(newDraft == nil ? "Write" : "Continue writing", systemImage: "square.and.pencil")
+                .font(.headline).lineLimit(1).frame(maxWidth: .infinity, minHeight: 50)
+        }
+        .buttonStyle(.pillProminent)
+    }
+
+    /// Files (a Voice Memo saved there, an audio or text file), or the clipboard into a new entry.
+    private var importButton: some View {
+        Menu {
+            Button { picking = true } label: { Label("From Files", systemImage: "folder") }
+            Button {
+                compose = DiaryComposeRequest(editing: nil, prefill: UIPasteboard.general.string ?? "")
+            } label: { Label("Paste text", systemImage: "doc.on.clipboard") }
+        } label: {
+            Label("Import", systemImage: "square.and.arrow.down")
+                .font(.headline).lineLimit(1).frame(maxWidth: .infinity, minHeight: 50)
+        }
+        .buttonStyle(.pill)
+        .accessibilityHint(Text("A Voice Memo, an audio or text file, or pasted text"))
     }
 
     private func draftExcerpt(_ d: DiaryDraft) -> String {
@@ -279,16 +343,23 @@ struct TodayView: View {
                 }
             } else if loaded && todayEntries.isEmpty && earlierEntries.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("A few words are enough. Entries stay on this phone.").font(.body).foregroundStyle(Theme.secondary)
-                    Button { compose = DiaryComposeRequest(editing: nil) } label: {
-                        Text("Write your first entry").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                    Text("Start with a recording you know").font(.headline)
+                    Text("Choose a Voice Memo or text file from Files. Then ask about it, and play the sentence that answers you.")
+                        .font(.body).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
+                    Button { picking = true } label: {
+                        Text("Choose from Files").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
                     }
                     .buttonStyle(.pill)
+                    Text("Or write a few words. Entries stay on this iPhone.").font(.footnote).foregroundStyle(Theme.secondary)
                 }
                 .padding(14)
                 .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
             } else {
-                if !todayEntries.isEmpty { diaryCards(todayEntries, showsDay: false) }
+                if !todayEntries.isEmpty {
+                    Text("Today's entries").font(.headline).foregroundStyle(Theme.secondary).accessibilityAddTraits(.isHeader)
+                    diaryCards(todayEntries, showsDay: false)
+                }
+                if let r = revisit { revisitCard(r) }
                 if !earlierEntries.isEmpty {
                     Text("Earlier").font(.headline).foregroundStyle(Theme.secondary).accessibilityAddTraits(.isHeader)
                     diaryCards(earlierEntries, showsDay: true)
@@ -327,6 +398,26 @@ struct TodayView: View {
         if let t { todayEntries = t }
         if let older { earlierEntries = older }
         newDraft = await e.draft(key: "new")
+        revisit = await Revisit.pick()
+    }
+
+    private func revisitCard(_ r: DiaryEntry) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Worth revisiting").font(.headline).foregroundStyle(Theme.secondary).accessibilityAddTraits(.isHeader)
+            Text("You bookmarked this on \(r.day.formatted(.dateTime.weekday(.wide).day().month(.wide))).")
+                .font(.footnote).foregroundStyle(Theme.secondary)
+            Text(r.heading).font(.body.weight(.semibold)).lineLimit(2)
+            HStack(spacing: 8) {
+                Button("Open") { path.append(DiaryRoute.entry(r.id)) }.buttonStyle(.pill).frame(minHeight: 44)
+                Button("Later") { Task { await Revisit.later(r.id); revisit = await Revisit.pick() } }
+                    .buttonStyle(.pill).frame(minHeight: 44)
+                Button("Don't resurface") { Task { await Revisit.hide(r.id); revisit = await Revisit.pick() } }
+                    .buttonStyle(.pill).frame(minHeight: 44)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
     }
 
     // MARK: sections
@@ -846,6 +937,8 @@ enum DiaryRoute: Hashable {
 /// What the composer is opened for: a new entry, or an edit of a written one.
 struct DiaryComposeRequest: Identifiable {
     let editing: DiaryEntry?
+    /// Words to start a new entry with (Paste text).
+    var prefill: String? = nil
     var id: String { editing.map { "note.\($0.id)" } ?? "new" }
 }
 
@@ -902,11 +995,72 @@ struct DiaryCard: View {
     }
 }
 
+/// A citation, the same everywhere: the entry's day and title and exactly where it goes, Play m:ss for a recording
+/// with its audio, Read passage for written words or a recording whose audio has gone. A deleted entry says so and
+/// opens nothing. Read aloud as "Play evidence, Beta review, Thursday, 42 seconds".
+struct SourceButton: View {
+    let noteID: Int64
+    let startSec: Int
+    let title: String
+    @Environment(Router.self) private var router
+    @State private var entry: DiaryEntry?
+    @State private var resolved = false
+
+    var body: some View {
+        Button {
+            // Play means play: the recording opens already playing from the cited second.
+            router.autoplay = plays && entry?.isWritten != true
+            router.openNote = (noteID, startSec)
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: icon).accessibilityHidden(true)
+                Text(verbatim: line).multilineTextAlignment(.leading)
+            }
+            .font(.subheadline.weight(.medium))
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(gone ? Theme.secondary : Theme.accent)
+        .disabled(gone)
+        .accessibilityLabel(Text(verbatim: spoken))
+        .task(id: noteID) {
+            entry = await CoreEngine.shared.diaryEntry(noteID)
+            resolved = true
+        }
+    }
+
+    private var gone: Bool { resolved && entry == nil }
+    /// A recording whose audio is still kept (expired audio: its transcript is read instead).
+    private var plays: Bool { entry.map { !$0.isWritten && $0.hasAudio } ?? true }
+    private var name: String {
+        let t = title.trimmingCharacters(in: .whitespaces)
+        return t.isEmpty ? (entry?.heading ?? String(localized: "Entry")) : t
+    }
+    private var icon: String { gone ? "trash.slash" : (entry?.isWritten == true || !plays ? "text.alignleft" : "play.fill") }
+    private var action: String {
+        if gone { return String(localized: "Deleted entry") }
+        if entry?.isWritten == true { return String(localized: "Read passage") }
+        return plays ? String(localized: "Play \(AssistantFormat.mmss(startSec))") : String(localized: "Read passage \(AssistantFormat.mmss(startSec))")
+    }
+    private var line: String {
+        guard let e = entry else { return "\(name) · \(action)" }
+        return "\(e.day.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))) · \(name) · \(action)"
+    }
+    private var spoken: String {
+        if gone { return String(localized: "\(name), deleted entry") }
+        let day = entry?.day.formatted(.dateTime.weekday(.wide)) ?? ""
+        if entry?.isWritten == true || !plays { return String(localized: "Read evidence, \(name), \(day)") }
+        return String(localized: "Play evidence, \(name), \(day), \(startSec) seconds")
+    }
+}
+
 /// Writing an entry. The words are kept as a draft as they are typed (Draft saved shows only after the draft is on
 /// disk), so an interrupted entry comes back at its last durable edit. A draft is never an entry: it stays out of
 /// the diary, search and Ask until Save.
 struct DiaryComposer: View {
     let editing: DiaryEntry?
+    var prefill: String? = nil
     var onSaved: (Int64) -> Void = { _ in }
 
     @Environment(\.dismiss) private var dismiss
@@ -1036,6 +1190,7 @@ struct DiaryComposer: View {
         } else {
             includeAI = AppSettings.shared.diaryIncludesAI
         }
+        let pasted = prefill?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if let d = await engine.draft(key: key) {
             // An edit's draft older than the entry's last save is out of date.
             if let e = entry, d.updated_at < e.updated_at {
@@ -1048,9 +1203,12 @@ struct DiaryComposer: View {
                 restored = true
             }
         }
-        // The edits above are the loaded state, not new typing.
+        // Pasted words go after any recovered draft's (never in place of them).
+        if !pasted.isEmpty { text = text.isEmpty ? pasted : text + "\n\n" + pasted }
+        // The edits above are the loaded state, not new typing (pasted words are new: kept as a draft at once).
         try? await Task.sleep(for: .milliseconds(50))
         loaded = true
+        if !pasted.isEmpty { scheduleDraft() }
         if editsWords { bodyFocused = true }
     }
 
@@ -1138,11 +1296,14 @@ struct DiaryView: View {
     /// More entries older than the last one loaded (pages of pageSize).
     @State private var hasMore = false
     @State private var loadingMore = false
+    /// A day picked in the calendar: the list shows that day's entries, read for that day alone (nil: every entry).
+    @State private var dayFilter: String?
+    @State private var dayEntries: [DiaryEntry] = []
     private static let pageSize = 200
 
     private var groups: [(day: String, entries: [DiaryEntry])] {
         var out: [(day: String, entries: [DiaryEntry])] = []
-        for e in entries {
+        for e in (dayFilter == nil ? entries : dayEntries) {
             if out.last?.day == e.entry_day { out[out.count - 1].entries.append(e) } else { out.append((e.entry_day, [e])) }
         }
         return out
@@ -1165,6 +1326,14 @@ struct DiaryView: View {
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
                 }
+                if let d = dayFilter {
+                    HStack {
+                        Text("Showing \(AssistantFormat.day(d))").font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Button("Show all") { dayFilter = nil }.frame(minHeight: 44)
+                    }
+                    .listRowBackground(Color.clear)
+                }
                 ForEach(groups, id: \.day) { g in
                     Section {
                         ForEach(g.entries) { e in
@@ -1182,7 +1351,7 @@ struct DiaryView: View {
                     }
                     .id(g.day)
                 }
-                if hasMore {
+                if hasMore && dayFilter == nil {
                     HStack { Spacer(); ProgressView(); Spacer() }
                         .frame(minHeight: 44)
                         .listRowBackground(Color.clear)
@@ -1194,17 +1363,8 @@ struct DiaryView: View {
             .searchable(text: $query, prompt: "Search your diary")
             .onChange(of: jumpTo) { _, day in
                 guard let day else { return }
-                Task {
-                    // Older pages load until the chosen day is in the list (or the diary ends there).
-                    while hasMore, let oldest = entries.last?.entry_day, oldest > day {
-                        guard await loadMore() else { break }
-                    }
-                    // The chosen day, or the nearest older day with an entry.
-                    if let target = groups.first(where: { $0.day <= day })?.day ?? groups.last?.day {
-                        withAnimation { proxy.scrollTo(target, anchor: .top) }
-                    }
-                    jumpTo = nil
-                }
+                jumpTo = nil
+                Task { await showDay(day) }
             }
         }
         .navigationTitle("Diary")
@@ -1246,7 +1406,31 @@ struct DiaryView: View {
             entries = rows
             hasMore = rows.count == want
         }
+        if let d = dayFilter {
+            dayEntries = await CoreEngine.shared.diaryEntries(query: query, day: d, bookmarked: bookmarkedOnly, limit: 10_000) ?? dayEntries
+        }
         loaded = true
+    }
+
+    /// The calendar's day, read for itself (however far back, whatever pages are loaded): its entries, or the
+    /// nearest older day's when it has none, or the oldest day after it.
+    private func showDay(_ day: String) async {
+        let e = CoreEngine.shared
+        var target = day
+        if await e.diaryEntries(query: query, day: day, bookmarked: bookmarkedOnly, limit: 1)?.isEmpty != false {
+            if let older = await e.diaryEntries(query: query, to: day, bookmarked: bookmarkedOnly, limit: 1)?.first {
+                target = older.entry_day
+            } else if query.isEmpty, !bookmarkedOnly,
+                      let newer = await e.diaryDays(from: day, to: AssistantFormat.ymd(Date())).first {
+                target = newer.day
+            } else { return }
+        }
+        guard let rows = await e.diaryEntries(query: query, day: target, bookmarked: bookmarkedOnly, limit: 10_000) else {
+            failed = true
+            return
+        }
+        dayEntries = rows
+        dayFilter = target
     }
 
     /// The next page. False when it could not be read or there was none.
@@ -1362,4 +1546,396 @@ struct DiaryCalendar: View {
         let rows = await CoreEngine.shared.diaryDays(from: AssistantFormat.ymd(month), to: AssistantFormat.ymd(last))
         days = Dictionary(rows.map { ($0.day, $0) }, uniquingKeysWith: { a, _ in a })
     }
+}
+
+// MARK: - import
+
+/// A file brought in from Files (or opened in the app from another app), before it is an entry: what it is, a look at
+/// it, and the date the file itself suggests. The copy is the app's own (a temporary folder), removed when the import
+/// is saved or cancelled; the original stays where it was.
+struct ImportCandidate: Identifiable {
+    enum Kind { case audio(seconds: Double), text(String) }
+    let id = UUID()
+    let copy: URL
+    let kind: Kind
+    let name: String
+    /// The file's own date (modified, else created): only a suggestion for the entry's day.
+    let fileDate: Date?
+    let sha: String
+
+    var isAudio: Bool { if case .audio = kind { return true } else { return false } }
+}
+
+enum DiaryImport {
+    enum Failure: Error, Equatable {
+        case unreadable, unsupported, tooLarge, noSpace, empty, conversion
+        var message: String {
+            switch self {
+            case .unreadable: return String(localized: "I couldn't open this file. Check that it has finished downloading, then try again.")
+            case .unsupported: return String(localized: "This kind of file can't be imported. Choose an audio file or a text or Markdown file.")
+            case .tooLarge: return String(localized: "This text file is too large to import. Split it into smaller files.")
+            case .noSpace: return String(localized: "There isn't enough free space on this iPhone. Free some space, then try again.")
+            case .empty: return String(localized: "This file is empty.")
+            case .conversion: return String(localized: "I couldn't read all of the audio in this file, so nothing was saved. Try again, or export it again as M4A or WAV.")
+            }
+        }
+    }
+
+    static let types: [UTType] = [.audio, .plainText, .utf8PlainText, .text, UTType("net.daringfireball.markdown")].compactMap { $0 }
+    static let maxTextBytes = 2_000_000
+    private static var inbox: URL {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("import", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    /// Copies the picked file into the app's temporary folder and reads what the sheet shows.
+    static func prepare(_ url: URL) -> Result<ImportCandidate, Failure> {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let values = try? url.resourceValues(forKeys: [.contentTypeKey, .contentModificationDateKey, .creationDateKey, .fileSizeKey])
+        let type = values?.contentType ?? UTType(filenameExtension: url.pathExtension)
+        guard let type else { return .failure(.unsupported) }
+        let audio = type.conforms(to: .audio)
+        guard audio || type.conforms(to: .text) else { return .failure(.unsupported) }
+        if !audio, (values?.fileSize ?? 0) > maxTextBytes { return .failure(.tooLarge) }
+        let copy = inbox.appendingPathComponent(UUID().uuidString).appendingPathExtension(url.pathExtension)
+        do { try FileManager.default.copyItem(at: url, to: copy) } catch { return .failure(.unreadable) }
+        guard let bytes = try? Data(contentsOf: copy, options: .mappedIfSafe) else {
+            try? FileManager.default.removeItem(at: copy)
+            return .failure(.unreadable)
+        }
+        guard !bytes.isEmpty else { try? FileManager.default.removeItem(at: copy); return .failure(.empty) }
+        let data = bytes
+        let sha = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let name = url.deletingPathExtension().lastPathComponent
+        let date = values?.contentModificationDate ?? values?.creationDate
+        if audio {
+            guard !wavCutShort(data), let f = try? AVAudioFile(forReading: copy), f.processingFormat.sampleRate > 0, f.length > 0 else {
+                try? FileManager.default.removeItem(at: copy)
+                return .failure(.conversion)
+            }
+            let seconds = Double(f.length) / f.processingFormat.sampleRate
+            return .success(ImportCandidate(copy: copy, kind: .audio(seconds: seconds), name: name, fileDate: date, sha: sha))
+        }
+        guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .utf16)
+                ?? String(data: data, encoding: .isoLatin1) else {
+            try? FileManager.default.removeItem(at: copy)
+            return .failure(.unreadable)
+        }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            try? FileManager.default.removeItem(at: copy)
+            return .failure(.empty)
+        }
+        return .success(ImportCandidate(copy: copy, kind: .text(text), name: name, fileDate: date, sha: sha))
+    }
+
+    /// A WAV whose header promises more audio than the file holds (a copy cut short): AVFoundation would read what is
+    /// there and call it whole, so it is refused here.
+    nonisolated static func wavCutShort(_ data: Data) -> Bool {
+        let b = [UInt8](data.prefix(4096))
+        guard b.count >= 12, b[0..<4] == [0x52, 0x49, 0x46, 0x46], b[8..<12] == [0x57, 0x41, 0x56, 0x45] else { return false }
+        func le32(_ i: Int) -> UInt32 { UInt32(b[i]) | UInt32(b[i + 1]) << 8 | UInt32(b[i + 2]) << 16 | UInt32(b[i + 3]) << 24 }
+        var p = 12
+        while p + 8 <= b.count {
+            let size = le32(p + 4)
+            if b[p..<p + 4] == [0x64, 0x61, 0x74, 0x61] {   // "data"
+                // 0 or 0xFFFFFFFF: written by a recorder that never finished its header; nothing promised.
+                guard size != 0, size != 0xFFFF_FFFF else { return false }
+                return UInt64(data.count) < UInt64(p + 8) + UInt64(size)
+            }
+            p += 8 + Int(size) + Int(size & 1)
+        }
+        return false
+    }
+
+    static func discard(_ c: ImportCandidate) { try? FileManager.default.removeItem(at: c.copy) }
+
+    /// The entry the same file was imported as before, if it is still in the diary.
+    static func earlier(_ c: ImportCandidate) async -> Int64? {
+        guard let v = await CoreEngine.shared.setting("import.sha.\(c.sha)"), let id = Int64(v),
+              await CoreEngine.shared.diaryEntry(id) != nil else { return nil }
+        return id
+    }
+
+    /// Saves the entry. Text: a written entry with the file's words, exactly. Audio: converted to the 16 kHz mono WAV
+    /// the recorder writes, kept in the recordings folder as a recording on the chosen day, queued to be written down.
+    /// A partial file is removed on any failure; the temporary copy goes once the entry is saved (kept for a retry).
+    static func save(_ c: ImportCandidate, title: String, day: String, aiAccess: Bool) async -> Result<Int64, Failure> {
+        let engine = CoreEngine.shared
+        let id: Int64
+        switch c.kind {
+        case .text(let text):
+            guard let made = await engine.createEntry(title: title, body: text, day: day, aiAccess: aiAccess, draftKey: nil) else {
+                return .failure(.unreadable)
+            }
+            id = made
+        case .audio(let seconds):
+            // 16 kHz × 16 bit: 32 kB a second, with room to spare.
+            let need = Int64(seconds * 32_000) + 50_000_000
+            if let free = try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+                .volumeAvailableCapacityForImportantUsage, free < need { return .failure(.noSpace) }
+            let ms = Int64(Date().timeIntervalSince1970 * 1000)
+            let wav = AudioRecorder.recordingsDirectory.appendingPathComponent("import-\(ms).wav")
+            let frames: AVAudioFramePosition
+            do { frames = try await Task.detached(priority: .userInitiated) { try convert(c.copy, to: wav) }.value } catch {
+                try? FileManager.default.removeItem(at: wav)
+                try? FileManager.default.removeItem(at: partial(wav))
+                return .failure(.conversion)
+            }
+            // Saved with its day and who can read it in one write: no moment where it has access it was not given.
+            guard let made = await engine.createRecordingEntry(title: title, audioPath: wav.path,
+                                                               durationSeconds: Int64((Double(frames) / 16_000).rounded()),
+                                                               day: day, aiAccess: aiAccess) else {
+                try? FileManager.default.removeItem(at: wav)
+                return .failure(.unreadable)
+            }
+            id = made
+        }
+        discard(c)
+        await engine.setSetting("import.sha.\(c.sha)", String(id))
+        NotificationCenter.default.post(name: .notesChanged, object: nil)
+        if c.isAudio { Task { await ProcessingPipeline.shared.processWaitingNotes() } }
+        return .success(id)
+    }
+
+    /// Where convert writes before the file is complete: still a .wav (AVAudioFile picks the format from the extension).
+    nonisolated static func partial(_ wav: URL) -> URL {
+        wav.deletingPathExtension().appendingPathExtension("part.wav")
+    }
+
+    /// Any audio AVFoundation reads (M4A from Voice Memos, MP3, WAV, CAF, AIFF) → 16 kHz mono 16-bit WAV, written to
+    /// <name>.part.wav and moved into place when complete. Returns the frames written.
+    nonisolated static func convert(_ source: URL, to wav: URL) throws -> AVAudioFramePosition {
+        let input = try AVAudioFile(forReading: source)
+        guard let outFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true),
+              let converter = AVAudioConverter(from: input.processingFormat, to: outFormat) else { throw Failure.conversion }
+        let part = partial(wav)
+        // One import at a time: a .part.wav left by a kill mid-import goes now.
+        let dir = wav.deletingLastPathComponent()
+        for f in (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [] where f.hasSuffix(".part.wav") {
+            try? FileManager.default.removeItem(at: dir.appendingPathComponent(f))
+        }
+        let settings: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1,
+                                       AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false]
+        var written: AVAudioFramePosition = 0
+        do {
+            defer { if written == 0 { try? FileManager.default.removeItem(at: part) } }
+            let output = try AVAudioFile(forWriting: part, settings: settings, commonFormat: .pcmFormatInt16, interleaved: true)
+            let chunk: AVAudioFrameCount = 32_768
+            guard let inBuf = AVAudioPCMBuffer(pcmFormat: input.processingFormat, frameCapacity: chunk),
+                  let outBuf = AVAudioPCMBuffer(pcmFormat: outFormat,
+                                                frameCapacity: AVAudioFrameCount(Double(chunk) * 16_000 / input.processingFormat.sampleRate) + 1024)
+            else { throw Failure.conversion }
+            var ended = false
+            // A read that fails part way is an error, never the end: a recording cut short must not be saved as whole.
+            var readFailed = false
+            while true {
+                var error: NSError?
+                let status = converter.convert(to: outBuf, error: &error) { _, outStatus in
+                    if ended { outStatus.pointee = .endOfStream; return nil }
+                    if input.framePosition >= input.length { ended = true; outStatus.pointee = .endOfStream; return nil }
+                    do {
+                        try input.read(into: inBuf, frameCount: chunk)
+                    } catch { readFailed = true; ended = true; outStatus.pointee = .endOfStream; return nil }
+                    if inBuf.frameLength == 0 { readFailed = true; ended = true; outStatus.pointee = .endOfStream; return nil }
+                    outStatus.pointee = .haveData
+                    return inBuf
+                }
+                if readFailed { throw Failure.conversion }
+                if status == .error { throw error ?? Failure.conversion }
+                if outBuf.frameLength > 0 {
+                    try output.write(from: outBuf)
+                    written += AVAudioFramePosition(outBuf.frameLength)
+                }
+                if status == .endOfStream || (ended && outBuf.frameLength == 0) { break }
+            }
+        }
+        // Every source frame read, and about as long as the source (resampling rounds a little).
+        let expected = Double(input.length) * 16_000 / input.processingFormat.sampleRate
+        guard written > 0, input.framePosition >= input.length, Double(written) >= expected * 0.99 - 16_000 else {
+            try? FileManager.default.removeItem(at: part)
+            throw Failure.conversion
+        }
+        try? FileManager.default.removeItem(at: wav)
+        try FileManager.default.moveItem(at: part, to: wav)
+        return written
+    }
+}
+
+/// What a picked file becomes: its title, the day it belongs to (today unless the person sets the original day; the
+/// file's date is offered, never taken), and who can read it. Nothing is processed before Import.
+struct ImportSheet: View {
+    let candidate: ImportCandidate
+    var onOpen: (Int64) -> Void = { _ in }
+    @Environment(\.dismiss) private var dismiss
+    @State private var title: String
+    @State private var day = Date()
+    @State private var includeAI = AppSettings.shared.diaryIncludesAI
+    @State private var earlier: Int64?
+    @State private var anotherCopy = false
+    /// The recording's own date (its metadata), when it has one: the default day, and said so.
+    @State private var recordedOn: Date?
+    @State private var player: AVAudioPlayer?
+    @State private var playing = false
+    @State private var saving = false
+    @State private var failure: DiaryImport.Failure?
+    @State private var finished = false
+
+    init(candidate: ImportCandidate, onOpen: @escaping (Int64) -> Void = { _ in }) {
+        self.candidate = candidate
+        self.onOpen = onOpen
+        _title = State(initialValue: candidate.name)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let earlier, !anotherCopy {
+                    Section {
+                        Text(candidate.isAudio ? "This recording is already in your diary." : "This file is already in your diary.")
+                            .font(.subheadline.weight(.semibold))
+                        Button("Open existing") { finished = true; DiaryImport.discard(candidate); dismiss(); onOpen(earlier) }
+                            .frame(minHeight: 44)
+                        Button("Save another copy") { anotherCopy = true }.frame(minHeight: 44)
+                    }
+                    .listRowBackground(Theme.formRow)
+                }
+                Section {
+                    TextField("Title", text: $title, prompt: Theme.prompt("Title"))
+                    preview
+                }
+                .listRowBackground(Theme.formRow)
+                Section {
+                    DatePicker("Entry date", selection: $day, in: ...Date(), displayedComponents: .date)
+                    if let f = candidate.fileDate, recordedOn == nil, AssistantFormat.ymd(f) != AssistantFormat.ymd(day), f <= Date() {
+                        Button("Use the file's date: \(f.formatted(date: .abbreviated, time: .omitted))") { day = f }
+                            .frame(minHeight: 44)
+                    }
+                } footer: {
+                    if let r = recordedOn, AssistantFormat.ymd(r) == AssistantFormat.ymd(day) {
+                        Text("From the recording: it was made on this day. You can change it now or later.")
+                    } else {
+                        Text("The day this happened. Today unless you set it; you can change it later.")
+                    }
+                }
+                .listRowBackground(Theme.formRow)
+                Section {
+                    Picker("Who can read it", selection: $includeAI) {
+                        Text("Diary only").tag(false)
+                        Text("Include in Ask & reflections").tag(true)
+                    }
+                } header: {
+                    Text("Who can use this entry?")
+                } footer: {
+                    Text(includeAI
+                         ? (candidate.isAudio ? "It is written down on this phone, then Ask, notes and reflections can read it." :
+                            "Ask and reflections can read this entry, on this phone only.")
+                         : "Diary only keeps this entry out of answers and reflections. You can still read and search it.")
+                }
+                .listRowBackground(Theme.formRow)
+                if let failure {
+                    Section {
+                        Label(failure.message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning)
+                    }
+                    .listRowBackground(Theme.formRow)
+                }
+            }
+            .themedForm()
+            .navigationTitle("Import entry")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { finished = true; DiaryImport.discard(candidate); dismiss() }.disabled(saving)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if saving { ProgressView() } else { Button("Save entry") { Task { await save() } } }
+                }
+            }
+        }
+        .interactiveDismissDisabled(saving)
+        .task {
+            earlier = await DiaryImport.earlier(candidate)
+            // A recording's own creation date (Voice Memos keeps it) is reliable enough to start from; a file's
+            // modified date is not, so it is only offered.
+            if candidate.isAudio, let d = try? await AVURLAsset(url: candidate.copy).load(.creationDate),
+               let date = try? await d.load(.dateValue), date <= Date() {
+                recordedOn = date
+                day = date
+            }
+        }
+        // Swiped away: the temporary copy goes too.
+        .onDisappear {
+            player?.stop()
+            if !finished && !saving { DiaryImport.discard(candidate) }
+        }
+    }
+
+    @ViewBuilder private var preview: some View {
+        switch candidate.kind {
+        case .audio(let seconds):
+            HStack {
+                Label(Duration.seconds(seconds).formatted(.time(pattern: seconds >= 3600 ? .hourMinuteSecond : .minuteSecond)),
+                      systemImage: "waveform")
+                    .foregroundStyle(Theme.secondary)
+                Spacer()
+                Button(playing ? "Stop preview" : "Play preview") { togglePreview() }.frame(minHeight: 44)
+            }
+        case .text(let text):
+            Text(text.split(whereSeparator: \.isNewline).prefix(6).joined(separator: "\n"))
+                .font(.callout).foregroundStyle(Theme.secondary).lineLimit(6)
+        }
+    }
+
+    private func togglePreview() {
+        if playing { player?.stop(); playing = false; return }
+        try? AVAudioSession.sharedInstance().setCategory(.playback)
+        player = try? AVAudioPlayer(contentsOf: candidate.copy)
+        playing = player?.play() ?? false
+    }
+
+    private func save() async {
+        player?.stop()
+        playing = false
+        saving = true
+        failure = nil
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch await DiaryImport.save(candidate, title: t.isEmpty ? candidate.name : t, day: AssistantFormat.ymd(day), aiAccess: includeAI) {
+        case .success(let id):
+            finished = true
+            saving = false
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            dismiss()
+            onOpen(id)
+        case .failure(let f):
+            saving = false
+            failure = f   // the copy is kept: Import tries again
+        }
+    }
+}
+
+
+/// Worth revisiting on Today: one bookmarked entry from before today, not put off with Later (a week) and not hidden
+/// with Don't resurface (for good; it stays in the diary and search). Choices are kept in the store's settings.
+enum Revisit {
+    static let laterDays = 7
+
+    static func pick(now: Date = Date()) async -> DiaryEntry? {
+        let e = CoreEngine.shared
+        let today = AssistantFormat.ymd(now)
+        guard let marked = await e.diaryEntries(bookmarked: true, limit: 50) else { return nil }
+        for r in marked where r.entry_day < today {
+            if await e.setting("revisit.hidden.\(r.id)") == "1" { continue }
+            if let until = await e.setting("revisit.later.\(r.id)").flatMap(Double.init), until > now.timeIntervalSince1970 { continue }
+            return r
+        }
+        return nil
+    }
+
+    static func later(_ id: Int64) async {
+        let until = Date().addingTimeInterval(TimeInterval(laterDays * 86_400)).timeIntervalSince1970
+        await CoreEngine.shared.setSetting("revisit.later.\(id)", String(until))
+    }
+
+    static func hide(_ id: Int64) async { await CoreEngine.shared.setSetting("revisit.hidden.\(id)", "1") }
 }

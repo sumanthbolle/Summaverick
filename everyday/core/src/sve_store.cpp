@@ -6,6 +6,7 @@
 #include <ctime>
 #include <cstring>
 #include <map>
+#include <set>
 
 namespace sve {
 
@@ -289,6 +290,12 @@ CREATE TABLE IF NOT EXISTS claim_state (
     note_id INTEGER PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
     revision INTEGER NOT NULL, status TEXT NOT NULL CHECK(status IN ('published','recheck')), updated_at INTEGER NOT NULL
 );
+-- Moments the person marked while recording (Mark moment): playback bookmarks, kept whatever the AI access.
+CREATE TABLE IF NOT EXISTS note_marks (
+    note_id INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    sec INTEGER NOT NULL,
+    PRIMARY KEY(note_id, sec)
+);
 -- A diary entry being written: kept as the person types, so an interrupted entry comes back at its last durable
 -- edit. Not a note: nothing reads drafts but the composer (never Ask, search or the timeline). key is "new" for a
 -- new entry, "note.<id>" for an edit (deleted with the note).
@@ -499,6 +506,12 @@ int64_t Store::create(const std::string &title, const std::string &lang, const c
 }
 
 bool Store::set_text_column(int64_t id, const char *column, const char *value) {
+    // The model's summary, notes and questions are never saved for a diary-only note (withdrawn mid-run); clearing is.
+    const std::string col(column);
+    if (value && (col == "short_summary" || col == "detailed_notes" || col == "revision_questions") && !ai_allowed(id)) {
+        err_ = "diary only";
+        return false;
+    }
     // column names come from our own code only (whitelisted by the C API), never from users.
     std::string sql = std::string("UPDATE notes SET ") + column + "=?1 WHERE id=?2";
     // The transcript also keeps the audio retention clock: started by the first usable transcript, stopped when it
@@ -742,6 +755,7 @@ int64_t Store::note_revision(int64_t note_id) {
 }
 
 bool Store::claims_publish(int64_t note_id, int64_t revision, const json &graph) {
+    if (!ai_allowed(note_id)) { err_ = "diary only"; return false; }  // withdrawn while the job ran: nothing is published
     if (!begin()) return false;
     bool ok = true;
     if (note_revision(note_id) != revision) { rollback(); err_ = "stale revision"; return false; }
@@ -998,6 +1012,7 @@ static const char *kSuggestionCols =
     "id,kind,status,payload,quote,note_id,start_sec,medicine_id,check_status,check_fields,created_at";
 
 int64_t Store::add_suggestion(const json &s) {
+    if (jget(s, "note_id").is_number_integer() && !ai_allowed(jget(s, "note_id").get<int64_t>())) { err_ = "diary only"; return -1; }
     int64_t id = -1;
     json payload = jget(s, "payload", json::object());
     bool ok = run("INSERT INTO suggestions(kind,status,payload,quote,note_id,start_sec,medicine_id,check_status,check_fields,created_at) "
@@ -1083,6 +1098,7 @@ int64_t Store::upsert_topic(const std::string &kind, const std::string &name) {
 }
 
 bool Store::link_topic(int64_t note_id, int64_t topic_id) {
+    if (!ai_allowed(note_id)) { err_ = "diary only"; return false; }  // withdrawn while the job ran: nothing is published
     if (!run("INSERT OR IGNORE INTO note_topics(note_id,topic_id) VALUES(?,?)", {note_id, topic_id})) return false;
     return run("UPDATE topics SET summary_stale=1 WHERE id=?", {topic_id});
 }
@@ -1322,6 +1338,7 @@ int64_t Store::add_memory_item(const json &row) {
 
 bool Store::add_memory_source(int64_t memory_id, int64_t note_id, int64_t start_sec, const std::string &quote,
                               std::optional<double> conf) {
+    if (!ai_allowed(note_id)) { err_ = "diary only"; return false; }  // withdrawn while the job ran: nothing is published
     // The same source twice is not an error; a missing memory or note is (foreign keys).
     return run("INSERT INTO memory_sources(memory_id,note_id,start_sec,quote,conf) VALUES(?,?,?,?,?) "
                "ON CONFLICT(memory_id,note_id,start_sec) DO NOTHING",
@@ -1531,7 +1548,7 @@ json Store::memory_sections_done(int64_t note_id) {
 
 json Store::notes_needing_memories(int limit) {
     json out = json::array();
-    for (const auto &r : query_rows("SELECT n.id AS id FROM notes n WHERE EXISTS (SELECT 1 FROM sections s WHERE s.note_id=n.id "
+    for (const auto &r : query_rows("SELECT n.id AS id FROM notes n WHERE n.ai_access=1 AND EXISTS (SELECT 1 FROM sections s WHERE s.note_id=n.id "
                                     "AND NOT EXISTS (SELECT 1 FROM memory_progress p WHERE p.note_id=s.note_id AND p.section_idx=s.idx)) "
                                     "ORDER BY n.created_at DESC, n.id DESC LIMIT ?", {limit}))
         out.push_back(r["id"]);
@@ -1619,6 +1636,7 @@ json Store::decisions(const std::string &kind, const std::string &field, int lim
 }
 
 int64_t Store::add_insight(const std::string &text, std::optional<int64_t> note_id) {
+    if (note_id && !ai_allowed(*note_id)) { err_ = "diary only"; return -1; }
     int64_t id = -1;
     bool ok = run("INSERT INTO insights(text,note_id,created_at) VALUES(?,?,?)",
                   {text, note_id ? json(*note_id) : json(nullptr), now_j()}, &id);
@@ -1636,6 +1654,7 @@ bool Store::dismiss_insight(int64_t id) {
 // sections -------------------------------------------------------------------
 
 bool Store::set_sections(int64_t note_id, const json &sections) {
+    if (!ai_allowed(note_id)) { err_ = "diary only"; return false; }  // withdrawn while the job ran: nothing is published
     if (!sections.is_array()) { err_ = "sections must be an array"; return false; }
     if (!begin()) return false;
     // Attempts of a section whose piece range changes start again (its outputs are redone below).
@@ -1699,6 +1718,7 @@ bool Store::clear_transcript(int64_t note_id) {
 
 bool Store::set_section_output(int64_t note_id, int idx, int kind, const std::string &lang, int64_t first_piece,
                                int64_t last_piece, const std::string &text, bool cut) {
+    if (!ai_allowed(note_id)) { err_ = "diary only"; return false; }  // withdrawn while the job ran: nothing is published
     // Only for the section as it is now: a deleted note, or sections re-planned while the part was written, refuse it.
     if (!run("INSERT INTO section_outputs(note_id,idx,kind,lang,first_piece,last_piece,text,created_at,cut) "
              "SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM sections WHERE note_id=? AND idx=? AND first_piece=? "
@@ -1715,7 +1735,8 @@ bool Store::set_section_output(int64_t note_id, int idx, int kind, const std::st
 int Store::put_section_output(int64_t note_id, int idx, int kind, const std::string &lang, int64_t first_piece,
                               int64_t last_piece, const std::string &text, bool cut) {
     if (set_section_output(note_id, idx, kind, lang, first_piece, last_piece, text, cut)) return 1;
-    return err_ == "no such section" ? 0 : -1;
+    // A changed range, a deleted note, or a note made diary only meanwhile: nothing to write, not a failure.
+    return err_ == "no such section" || err_ == "diary only" ? 0 : -1;
 }
 
 json Store::section_outputs(int64_t note_id) {
@@ -1833,7 +1854,8 @@ bool Store::set_embedding(const std::string &kind, int64_t ref, const std::vecto
     // Only for a piece or memory that still exists with the text that was embedded (it may be deleted, edited or
     // written again under the same rowid while its vector is made).
     const std::string sql = std::string("INSERT OR REPLACE INTO embeddings(kind,ref,vec,model) SELECT ?,?,?,? WHERE EXISTS (") +
-                            (kind == "piece" ? "SELECT 1 FROM transcript_pieces WHERE rowid=? AND text=?"
+                            (kind == "piece" ? "SELECT 1 FROM transcript_pieces p JOIN notes n ON n.id=p.note_id WHERE p.rowid=? AND p.text=? "
+                                                 "AND n.ai_access=1"   // made diary only while the vector was made: not saved
                                                : "SELECT 1 FROM memories WHERE id=? AND text=?") + ")";
     sqlite3_stmt *st = nullptr;
     if (sqlite3_prepare_v2(db_, sql.c_str(), -1, &st, nullptr) != SQLITE_OK) { err_ = sqlite3_errmsg(db_); return false; }
@@ -1855,8 +1877,8 @@ std::vector<std::pair<int64_t, std::vector<float>>> Store::embeddings(const std:
     const char *sql = kind == "memory"
         ? "SELECT e.ref, e.vec FROM embeddings e JOIN memories m ON m.id=e.ref WHERE e.kind='memory' AND e.model=? AND "
           "m.review<>'wrong' AND m.origin<>'medicine' AND m.superseded_by IS NULL AND m.queue=0 ORDER BY e.ref"
-        : "SELECT e.ref, e.vec FROM embeddings e JOIN transcript_pieces p ON p.rowid=e.ref WHERE e.kind='piece' AND e.model=? "
-          "ORDER BY e.ref";
+        : "SELECT e.ref, e.vec FROM embeddings e JOIN transcript_pieces p ON p.rowid=e.ref JOIN notes n ON n.id=p.note_id "
+          "WHERE e.kind='piece' AND e.model=? AND n.ai_access=1 ORDER BY e.ref";
     if (kind != "piece" && kind != "memory") return out;
     sqlite3_stmt *st = nullptr;
     if (sqlite3_prepare_v2(db_, sql, -1, &st, nullptr) != SQLITE_OK) { err_ = sqlite3_errmsg(db_); return out; }
@@ -1908,7 +1930,9 @@ json Store::search_piece_refs(const std::string &q, int limit) {
 json Store::piece_refs(const std::vector<int64_t> &refs) {
     json out = json::array();
     for (int64_t r : refs) {
-        json row = query_rows("SELECT rowid AS ref, note_id, start_sec FROM transcript_pieces WHERE rowid=?", {r});
+        // Resolved against the note's access now, not when the vector was made.
+        json row = query_rows("SELECT p.rowid AS ref, p.note_id AS note_id, p.start_sec AS start_sec FROM transcript_pieces p "
+                              "JOIN notes n ON n.id=p.note_id WHERE p.rowid=? AND n.ai_access=1", {r});
         if (!row.empty()) out.push_back(row[0]);
     }
     return out;
@@ -1935,6 +1959,7 @@ static const char *kRelationCols =
     "r.created_at AS created_at, r.decided_at AS decided_at";
 
 int64_t Store::add_relation(const json &r) {
+    if (jget(r, "note_id").is_number_integer() && !ai_allowed(jget(r, "note_id").get<int64_t>())) { err_ = "diary only"; return -1; }
     int64_t id = -1;
     bool ok = run("INSERT INTO relations(note_id,memory_id,relation,from_kind,from_topic,from_name,to_kind,to_topic,to_text,"
                   "quote,start_sec,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -2089,32 +2114,56 @@ json Store::diary_pieces(const std::string &body) {
     return out;
 }
 
-// What AI work made from a note: its passages and their vectors, sections and their outputs, memories it is the
+// What AI work made from a note: a written entry's passages, every passage's vector, sections and their outputs, memories it is the
 // only source of, its decision map, people and topic links, relationships and cards waiting for a Yes. The note,
 // its words, tasks and reminders already accepted stay. No transaction of its own.
 bool Store::drop_derived(int64_t note_id) {
     static const char *kSql[] = {
         "DELETE FROM embeddings WHERE kind='piece' AND ref IN (SELECT rowid FROM transcript_pieces WHERE note_id=?)",
-        "DELETE FROM transcript_pieces WHERE note_id=?", "DELETE FROM section_outputs WHERE note_id=?",
+        // A written entry's passages were made for AI from its words; a recording's are its transcript and stay.
+        "DELETE FROM transcript_pieces WHERE note_id=? AND EXISTS (SELECT 1 FROM notes WHERE notes.id=transcript_pieces.note_id AND notes.capture='text')",
+        "DELETE FROM section_outputs WHERE note_id=?",
         "DELETE FROM step_attempts WHERE note_id=?", "DELETE FROM sections WHERE note_id=?",
         "DELETE FROM memory_progress WHERE note_id=?", "DELETE FROM memory_sources WHERE note_id=?",
         "DELETE FROM claim_evidence WHERE note_id=?", "DELETE FROM claim_edges WHERE note_id=?",
         "DELETE FROM claim_nodes WHERE note_id=?", "DELETE FROM claim_state WHERE note_id=?",
         "DELETE FROM relations WHERE note_id=?", "DELETE FROM note_topics WHERE note_id=?",
-        "DELETE FROM suggestions WHERE note_id=? AND status='pending'", "DELETE FROM insights WHERE note_id=?"};
+        "DELETE FROM suggestions WHERE note_id=? AND status='pending'", "DELETE FROM insights WHERE note_id=?",
+        // A recording's summary, notes and questions were written by the model; its words (transcript, passages) stay.
+        "UPDATE notes SET short_summary=NULL, detailed_notes=NULL, revision_questions=NULL WHERE id=?"};
     for (const char *q : kSql) if (!run(q, {note_id})) return false;
     return run("DELETE FROM settings WHERE key=?", {"extracted." + std::to_string(note_id)});
 }
 
 bool Store::put_diary_pieces(int64_t note_id, const std::string &body) {
+    const json old = query_rows("SELECT start_sec, text FROM transcript_pieces WHERE note_id=? ORDER BY idx", {note_id});
     if (!run("DELETE FROM embeddings WHERE kind='piece' AND ref IN (SELECT rowid FROM transcript_pieces WHERE note_id=?)",
              {note_id}) ||
         !run("DELETE FROM transcript_pieces WHERE note_id=?", {note_id}))
         return false;
+    // A written passage's start_sec is its stable id (there is no audio time): a passage whose words are unchanged
+    // keeps its id wherever it moves, a new or changed one gets the next unused id, so a citation never points at
+    // other words after an edit. The highest id ever given is kept, so a deleted passage's id is never reused.
+    std::map<std::string, std::vector<int64_t>> kept;
+    for (const auto &r : old) kept[r["text"].get<std::string>()].push_back(r["start_sec"].get<int64_t>());
+    const std::string key = "passage.next." + std::to_string(note_id);
+    int64_t next = 0;
+    if (auto v = setting_get(key)) next = std::max<int64_t>(next, std::atoll(v->c_str()));
+    for (const auto &r : old) next = std::max<int64_t>(next, r["start_sec"].get<int64_t>() + 1);
+    std::set<int64_t> used;   // entries from before ids gave every passage 0: each id is given once
     int idx = 0;
-    for (const auto &p : diary_pieces(body))
-        if (!run("INSERT INTO transcript_pieces(note_id,idx,start_sec,text) VALUES(?,?,0,?)", {note_id, idx++, p["text"]}))
+    for (const auto &p : diary_pieces(body)) {
+        const std::string t = p["text"].get<std::string>();
+        int64_t id = -1;
+        auto it = kept.find(t);
+        if (it != kept.end() && !it->second.empty()) { id = it->second.front(); it->second.erase(it->second.begin()); }
+        if (id < 0 || used.count(id)) id = next++;
+        used.insert(id);
+        if (!run("INSERT INTO transcript_pieces(note_id,idx,start_sec,text) VALUES(?,?,?,?)", {note_id, idx, id, t}))
             return false;
+        ++idx;
+    }
+    if (!setting_set(key, std::to_string(next))) return false;
     return true;
 }
 
@@ -2126,7 +2175,8 @@ static std::string trimmed(const std::string &s) {
 
 int64_t Store::create_entry(const json &e) {
     const std::string body = trimmed(sget(e, "body"));
-    if (body.empty()) { err_ = "empty entry"; return -1; }
+    const std::string audio = sget(e, "audio_path");
+    if (body.empty() && audio.empty()) { err_ = "empty entry"; return -1; }
     const std::string day = sget(e, "entry_day");
     if (!day.empty() && !valid_day(day)) { err_ = "bad day"; return -1; }
     const bool ai = bget(e, "ai_access", false);
@@ -2134,11 +2184,16 @@ int64_t Store::create_entry(const json &e) {
     if (!begin()) return -1;
     int64_t id = -1;
     const int64_t now = (int64_t)time(nullptr);
-    bool ok = run("INSERT INTO notes(title,lang,created_at,duration_seconds,transcript,capture,entry_day,entry_tz,updated_at,"
-                  "ai_access) VALUES(?,?,?,0,?,'text',COALESCE(?,date(?,'unixepoch','localtime')),?,?,?)",
-                  {trimmed(sget(e, "title")), sget(e, "lang").empty() ? std::string("en") : sget(e, "lang"), now, body,
+    // A recording (an imported audio file) is saved with its day and access in the same row, so a kill between
+    // saving it and setting them can never leave it with AI access the person did not choose.
+    const json dur = jget(e, "duration_seconds");
+    bool ok = run("INSERT INTO notes(title,lang,created_at,duration_seconds,transcript,audio_path,capture,entry_day,entry_tz,"
+                  "updated_at,ai_access) VALUES(?,?,?,?,?,?,?,COALESCE(?,date(?,'unixepoch','localtime')),?,?,?)",
+                  {trimmed(sget(e, "title")), sget(e, "lang").empty() ? std::string("en") : sget(e, "lang"), now,
+                   audio.empty() || !dur.is_number_integer() ? json(0) : dur, audio.empty() ? json(body) : json(nullptr),
+                   audio.empty() ? json(nullptr) : json(audio), audio.empty() ? "text" : "recording",
                    day.empty() ? json(nullptr) : json(day), now, jget(e, "entry_tz"), now, ai ? 1 : 0}, &id);
-    ok = ok && (!ai || put_diary_pieces(id, body));
+    ok = ok && (!ai || !audio.empty() || put_diary_pieces(id, body));
     ok = ok && (key.empty() || run("DELETE FROM drafts WHERE key=?", {key}));
     if (!ok) { std::string m = err_; rollback(); err_ = m; return -1; }
     return commit() ? id : -1;
@@ -2176,7 +2231,6 @@ bool Store::update_entry(int64_t id, const json &f) {
         return fail("");
     bool ai = was_ai;
     if (f.contains("ai_access")) {
-        if (!text) return fail("AI access is set per written entry here");
         ai = bget(f, "ai_access", false);
         if (!run("UPDATE notes SET ai_access=? WHERE id=?", {ai ? 1 : 0, id})) return fail("");
     }
@@ -2264,6 +2318,24 @@ bool Store::draft_delete(const std::string &key) { return run("DELETE FROM draft
 bool Store::ai_allowed(int64_t note_id) {
     json r = query_rows("SELECT ai_access FROM notes WHERE id=?", {note_id});
     return !r.empty() && bget(r[0], "ai_access", false);
+}
+
+bool Store::set_marks(int64_t note_id, const json &secs) {
+    if (!secs.is_array()) { err_ = "marks must be an array"; return false; }
+    if (!begin()) return false;
+    bool ok = run("DELETE FROM note_marks WHERE note_id=?", {note_id});
+    for (const auto &v : secs)
+        if (ok && v.is_number_integer() && v.get<int64_t>() >= 0)
+            ok = run("INSERT OR IGNORE INTO note_marks(note_id,sec) SELECT ?,? WHERE EXISTS (SELECT 1 FROM notes WHERE id=?)",
+                     {note_id, v, note_id});
+    if (!ok) { std::string m = err_; rollback(); err_ = m; return false; }
+    return commit();
+}
+
+json Store::marks(int64_t note_id) {
+    json out = json::array();
+    for (const auto &r : query_rows("SELECT sec FROM note_marks WHERE note_id=? ORDER BY sec", {note_id})) out.push_back(r["sec"]);
+    return out;
 }
 
 } // namespace sve

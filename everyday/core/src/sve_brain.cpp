@@ -250,6 +250,7 @@ bool relations_due(sve::Store &st, int64_t note_id) {
 }  // namespace
 
 int sve_memories_from_section(sve_ctx *ctx, int64_t note_id, int section_idx, sve_progress_cb cb, void *user) {
+    if (ctx && !ctx->store->ai_allowed(note_id)) return -1;  // diary only: no AI reads it
     return guard("sve_memories_from_section", -1, [&]() -> int {
         if (!ctx || section_idx < 0) return -1;
         sve::Store &st = *ctx->store;

@@ -372,6 +372,7 @@ static char *from_sections_impl(sve_ctx *ctx, int64_t note_id, sve_output_kind k
 
 char *sve_generate_from_sections(sve_ctx *ctx, int64_t note_id, sve_output_kind kind, const char *lang_c,
                                  sve_progress_cb cb, void *user) {
+    if (ctx && !ctx->store->ai_allowed(note_id)) return nullptr;  // diary only: no AI reads it
     return from_sections_impl(ctx, note_id, kind, lang_c, "", cb, user);
 }
 
@@ -574,6 +575,7 @@ static char *section_output_run(sve_ctx *ctx, const PartInput &in, int idx, sve_
 
 char *sve_section_output(sve_ctx *ctx, int64_t note_id, int idx, sve_output_kind kind, const char *lang_c,
                          sve_progress_cb cb, void *user) {
+    if (ctx && !ctx->store->ai_allowed(note_id)) return nullptr;  // diary only: no AI reads it
     try {
         sve::SectionOutputKind sk;
         if (!ctx || !ctx->llm || !section_kind(kind, sk)) return nullptr;
@@ -727,6 +729,7 @@ static int section_outputs_pair_run(sve_ctx *ctx, const PartInput &in, int idx, 
 
 int sve_section_outputs_pair(sve_ctx *ctx, int64_t note_id, int idx, const char *lang_c, sve_progress_cb cb,
                              void *user) {
+    if (ctx && !ctx->store->ai_allowed(note_id)) return -1;  // diary only: no AI reads it
     try {
         if (!ctx || !ctx->llm) return -1;
         PartInput in;
@@ -952,6 +955,7 @@ char *sve_claims_due_json(sve_ctx *ctx, int limit) {
 }
 
 char *sve_verify_note(sve_ctx *ctx, int64_t note_id, sve_progress_cb cb, void *user) {
+    if (ctx && !ctx->store->ai_allowed(note_id)) return nullptr;  // diary only: no AI reads it
     try {
         const bool stand_in = g_sve_model_reply != nullptr;   // tests: no model on the host
         if (!ctx || (!ctx->llm && !stand_in)) return nullptr;
@@ -1179,6 +1183,7 @@ int sve_section_outputs_clear(sve_ctx *ctx, int64_t note_id, int kind, int idx) 
 }
 
 char *sve_title_from_sections(sve_ctx *ctx, int64_t note_id, const char *lang_c) {
+    if (ctx && !ctx->store->ai_allowed(note_id)) return nullptr;  // diary only: no AI reads it
     try {
         if (!ctx || !ctx->llm) return nullptr;
         sve::json ch = sve::merge_chapters(ctx->store->sections(note_id));
@@ -1742,6 +1747,18 @@ char *sve_diary_days_json(sve_ctx *ctx, const char *from_day, const char *to_day
     } catch (...) { return nullptr; }
 }
 
+int sve_note_marks_set(sve_ctx *ctx, int64_t note_id, const char *secs_json) {
+    try {
+        if (!ctx || !secs_json) return -1;
+        sve::json v = sve::json::parse(secs_json, nullptr, false);
+        return ctx->store->set_marks(note_id, v) ? 0 : -1;
+    } catch (...) { return -1; }
+}
+
+char *sve_note_marks_json(sve_ctx *ctx, int64_t note_id) {
+    try { return ctx ? dump_or_null(ctx->store->marks(note_id)) : nullptr; } catch (...) { return nullptr; }
+}
+
 int sve_draft_put(sve_ctx *ctx, const char *key, const char *draft_json) {
     try { return ctx && key && ctx->store->draft_put(key, parse_obj(draft_json)) ? 0 : -1; } catch (...) { return -1; }
 }
@@ -1773,6 +1790,7 @@ char *sve_note_get_json(sve_ctx *ctx, int64_t id) {
     json_opt(o, "short_summary", r->short_summary); o += ",";
     json_opt(o, "detailed_notes", r->detailed_notes); o += ",";
     json_opt(o, "revision_questions", r->revision_questions);
+    o += std::string(",\"ai_access\":") + (ctx->store->ai_allowed(id) ? "1" : "0");
     o += "}";
     return dup_str(o);
 }

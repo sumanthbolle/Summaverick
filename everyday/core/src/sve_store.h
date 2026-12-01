@@ -284,13 +284,16 @@ public:
     bool wipe_assistant();
     // --- diary: written entries next to recordings (one notes row each) ---
     // A written entry: {title, body, entry_day "YYYY-MM-DD" (default: today, local), entry_tz, lang, ai_access (bool,
-    // default false: diary only), draft_key (that draft goes in the same transaction)}. The body is kept as typed
+    // default false: diary only), draft_key (that draft goes in the same transaction)}. With audio_path (and
+    // duration_seconds) instead of a body: an imported recording, waiting to be written down, saved with its day and
+    // access in one row. The body is kept as typed
     // (paragraphs included), trimmed at both ends. With AI access its paragraphs become passages (start_sec 0).
     // -1 for an empty body or a bad day.
     int64_t create_entry(const json &e);
-    // Any of {title, body (written entries only), entry_day, entry_tz, bookmarked, ai_access (written entries only),
-    // draft_key}. New words raise the revision. AI access off removes what AI made from the entry (drop_derived) in the
-    // same transaction; on, or new words with it on, rebuilds the passages. False (nothing changed) for a missing note.
+    // Any of {title, body (written entries only), entry_day, entry_tz, bookmarked, ai_access, draft_key}. New words raise
+    // the revision. AI access off removes what AI made from the entry (drop_derived: for a recording also its summary,
+    // notes and questions; its transcript and passages stay) in the same transaction; on, or new words with it on,
+    // rebuilds a written entry's passages (a recording's notes are written again by the host). False (nothing changed) for a missing note.
     bool update_entry(int64_t id, const json &fields);
     // {id,title,lang,capture,entry_day,entry_tz,created_at,updated_at,duration_seconds,has_audio,bookmarked,
     // ai_access,revision,body} or null.
@@ -305,6 +308,9 @@ public:
     bool draft_put(const std::string &key, const json &draft);
     json draft_get(const std::string &key);  // or null
     bool draft_delete(const std::string &key);
+    // Mark moment: the seconds marked while recording, replaced as a whole (ignored for a missing note), oldest first.
+    bool set_marks(int64_t note_id, const json &secs);
+    json marks(int64_t note_id);
     // Whether AI may read the note (false for a missing note).
     bool ai_allowed(int64_t note_id);
     static bool valid_day(const std::string &d);

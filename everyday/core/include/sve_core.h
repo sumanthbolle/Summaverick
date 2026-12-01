@@ -178,7 +178,7 @@ int sve_note_delete(sve_ctx *ctx, int64_t id);
 /* Returns the note as JSON:
  * {"id":1,"title":"…","lang":"en","created_at":1730000000,"duration_seconds":900,
  *  "audio_path":"…"|null,"transcript":"…"|null,
- *  "short_summary":"…"|null,"detailed_notes":"…"|null,"revision_questions":"…"|null} */
+ *  "short_summary":"…"|null,"detailed_notes":"…"|null,"revision_questions":"…"|null,"ai_access":0|1} */
 char *sve_note_get_json(sve_ctx *ctx, int64_t id);
 
 /* Lists notes newest first as a JSON array of {id,title,lang,created_at,duration_seconds,has_audio,preview}.
@@ -188,11 +188,11 @@ char *sve_notes_list_json(sve_ctx *ctx, const char *query, int limit);
 /* ---- diary: written entries next to recordings ----------------------- */
 
 /* A written entry (Store::create_entry): {"title","body","entry_day":"YYYY-MM-DD","entry_tz","lang","ai_access":bool,
- * "draft_key"}. ai_access defaults to false (diary only: never read by Ask, maps, memories or reflections). The draft
+ * "draft_key"}; or an imported recording: "audio_path" and "duration_seconds" in place of "body". ai_access defaults to false (diary only: never read by Ask, maps, memories or reflections). The draft
  * named by draft_key is removed in the same transaction. Returns the new id, or -1 (empty body, bad day, error). */
 int64_t sve_diary_create(sve_ctx *ctx, const char *entry_json);
-/* Any of {"title","body","entry_day","entry_tz","bookmarked","ai_access","draft_key"} (Store::update_entry): body and
- * ai_access for written entries only. AI access off removes what AI made from the entry at once. 0 ok, -1 nothing
+/* Any of {"title","body","entry_day","entry_tz","bookmarked","ai_access","draft_key"} (Store::update_entry): body for
+ * written entries only. AI access off removes what AI made from the entry at once. 0 ok, -1 nothing
  * changed. */
 int sve_diary_update(sve_ctx *ctx, int64_t id, const char *fields_json);
 /* {id,title,lang,capture,entry_day,entry_tz,created_at,updated_at,duration_seconds,has_audio,bookmarked,ai_access,
@@ -204,6 +204,10 @@ char *sve_diary_entry_json(sve_ctx *ctx, int64_t id);
 char *sve_diary_list_json(sve_ctx *ctx, const char *filter_json);
 /* [{"day","entries","bookmarked"}] for days in [from_day, to_day] with an entry. */
 char *sve_diary_days_json(sve_ctx *ctx, const char *from_day, const char *to_day);
+/* Mark moment: the seconds marked while recording ([12, 134]), replacing the note's marks; read back oldest first.
+ * Kept whatever the note's AI access (playback bookmarks). */
+int   sve_note_marks_set(sve_ctx *ctx, int64_t note_id, const char *secs_json);
+char *sve_note_marks_json(sve_ctx *ctx, int64_t note_id);
 /* Drafts: key "new" or "note.<id>"; {"note_id","title","body","entry_day","ai_access"}. A put with an empty title and
  * body deletes the draft. get returns NULL when there is none. */
 int   sve_draft_put(sve_ctx *ctx, const char *key, const char *draft_json);

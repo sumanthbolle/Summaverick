@@ -13,6 +13,8 @@ final class Router {
     var tab: Tab = .today
     /// Set to open a recording as RootView's sheet, from any tab; NoteDetailView starts at startSec.
     var openNote: (id: Int64, startSec: Int?)?
+    /// The next openNote starts playing at its second (a source's Play); taken by the note sheet.
+    var autoplay = false
     /// Text to put into the Ask box when the Ask tab opens.
     var askDraft: String?
     /// A question to ask as soon as Ask shows it (the Ask Summaverick shortcut). AskView takes and clears it.
@@ -20,6 +22,8 @@ final class Router {
     /// The decision-map item "Ask about this" came from, with its label: AskView shows it and sends it with the next
     /// question.
     var askAbout: (about: ChatMessage.About, label: String)?
+    /// A file opened in the app from another app: Today shows it in the import sheet and clears this.
+    var importURL: URL?
     var showSettings = false
     var showDeletedRecording = false
 
@@ -37,6 +41,11 @@ final class Router {
         askAbout = (about, label)
         askDraft = ""
         tab = .ask
+    }
+
+    func takeAutoplay() -> Bool {
+        defer { autoplay = false }
+        return autoplay
     }
 
     func handle(_ route: ReminderRoute) {
@@ -137,7 +146,7 @@ struct RootView: View {
         .sheet(isPresented: $router.showSettings, onDismiss: handlePendingRoute) { SettingsView().environment(settings) }
         .sheet(item: noteLink, onDismiss: handlePendingRoute) { link in
             NavigationStack {
-                NoteDetailView(noteID: link.noteID, startAt: link.startSec)
+                NoteDetailView(noteID: link.noteID, startAt: link.startSec, autoplay: router.takeAutoplay())
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) { Button("Done") { router.openNote = nil } }
                     }
@@ -153,6 +162,12 @@ struct RootView: View {
         }
         .alert("This came from a deleted recording.", isPresented: $router.showDeletedRecording) {
             Button("OK", role: .cancel) {}
+        }
+        .onOpenURL { url in
+            guard url.isFileURL else { return }
+            router.openNote = nil
+            router.tab = .today
+            router.importURL = url
         }
         .onAppear { handlePendingRoute(); showConsentAskedByShortcut() }
         // A shortcut asked to record before the reminder was acknowledged, and the app came to the front for it.

@@ -15,6 +15,16 @@
         }
       }
     },
+    "%@, deleted entry" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, తొలగించిన ఎంట్రీ"
+          }
+        }
+      }
+    },
     "%lld items could not be checked against the recording. They are marked Not checked." : {
       "localizations" : {
         "te" : {
@@ -35,12 +45,12 @@
         }
       }
     },
-    "A few words are enough. Entries stay on this phone." : {
+    "A Voice Memo, an audio or text file, or pasted text" : {
       "localizations" : {
         "te" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "కొన్ని మాటలు చాలు. ఎంట్రీలు ఈ ఫోన్‌లోనే ఉంటాయి."
+            "value" : "ఒక Voice Memo, ఆడియో లేదా టెక్స్ట్ ఫైల్, లేదా పేస్ట్ చేసిన టెక్స్ట్"
           }
         }
       }
@@ -135,6 +145,36 @@
         }
       }
     },
+    "Choose a Voice Memo or text file from Files. Then ask about it, and play the sentence that answers you." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Files నుంచి ఒక Voice Memo లేదా టెక్స్ట్ ఫైల్ ఎంచుకోండి. తర్వాత దాని గురించి అడగండి, జవాబిచ్చే వాక్యాన్ని వినండి."
+          }
+        }
+      }
+    },
+    "Choose from Files" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Files నుంచి ఎంచుకోండి"
+          }
+        }
+      }
+    },
+    "Cited passage: %@" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఉదహరించిన భాగం: %@"
+          }
+        }
+      }
+    },
     "Close" : {
       "localizations" : {
         "te" : {
@@ -205,6 +245,16 @@
         }
       }
     },
+    "Deleted entry" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "తొలగించిన ఎంట్రీ"
+          }
+        }
+      }
+    },
     "Diary" : {
       "localizations" : {
         "te" : {
@@ -225,12 +275,32 @@
         }
       }
     },
+    "Diary only keeps this entry out of answers and reflections. You can still read and search it." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "డైరీలో మాత్రమే అంటే ఈ ఎంట్రీ జవాబుల్లోకి, రిఫ్లెక్షన్స్‌లోకి రాదు. మీరు దీన్ని ఇంకా చదవవచ్చు, వెతకవచ్చు."
+          }
+        }
+      }
+    },
     "Diary only. Ask and reflections never read this entry." : {
       "localizations" : {
         "te" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "డైరీలో మాత్రమే. Ask మరియు రిఫ్లెక్షన్స్ ఈ ఎంట్రీని ఎప్పుడూ చదవవు."
+          }
+        }
+      }
+    },
+    "Diary only. No AI notes; Ask and reflections never read this recording." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "డైరీలో మాత్రమే. AI నోట్స్ లేవు; Ask మరియు రిఫ్లెక్షన్స్ ఈ రికార్డింగ్‌ను ఎప్పుడూ చదవవు."
           }
         }
       }
@@ -261,6 +331,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ఈ మాటలను వదిలేయాలా?"
+          }
+        }
+      }
+    },
+    "Don't resurface" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "మళ్లీ చూపించవద్దు"
           }
         }
       }
@@ -315,6 +395,16 @@
         }
       }
     },
+    "Entry date" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఎంట్రీ తేదీ"
+          }
+        }
+      }
+    },
     "Example" : {
       "localizations" : {
         "te" : {
@@ -331,6 +421,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "మినహాయింపు"
+          }
+        }
+      }
+    },
+    "From Files" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Files నుంచి"
+          }
+        }
+      }
+    },
+    "From the recording: it was made on this day. You can change it now or later." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "రికార్డింగ్ నుంచి: ఇది ఈ రోజున చేయబడింది. ఇప్పుడు లేదా తర్వాత మార్చవచ్చు."
           }
         }
       }
@@ -355,12 +465,32 @@
         }
       }
     },
+    "I couldn't open this file. Check that it has finished downloading, then try again." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఈ ఫైల్‌ను తెరవలేకపోయాను. అది పూర్తిగా డౌన్‌లోడ్ అయిందో చూసి, మళ్లీ ప్రయత్నించండి."
+          }
+        }
+      }
+    },
     "I couldn't open your diary." : {
       "localizations" : {
         "te" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "మీ డైరీని తెరవలేకపోయాను."
+          }
+        }
+      }
+    },
+    "I couldn't read all of the audio in this file, so nothing was saved. Try again, or export it again as M4A or WAV." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఈ ఫైల్‌లోని ఆడియో మొత్తాన్ని చదవలేకపోయాను, అందుకే ఏదీ సేవ్ కాలేదు. మళ్లీ ప్రయత్నించండి, లేదా దాన్ని మళ్లీ M4A లేదా WAVగా ఎక్స్‌పోర్ట్ చేయండి."
           }
         }
       }
@@ -375,12 +505,62 @@
         }
       }
     },
+    "Import" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఇంపోర్ట్"
+          }
+        }
+      }
+    },
+    "Import entry" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఎంట్రీని ఇంపోర్ట్ చేయండి"
+          }
+        }
+      }
+    },
+    "Include" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "చేర్చండి"
+          }
+        }
+      }
+    },
     "Include in Ask & reflections" : {
       "localizations" : {
         "te" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ask & రిఫ్లెక్షన్స్‌లో చేర్చండి"
+          }
+        }
+      }
+    },
+    "It is written down on this phone, then Ask, notes and reflections can read it." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఇది ఈ ఫోన్‌లోనే రాయబడుతుంది, తర్వాత Ask, నోట్స్, రిఫ్లెక్షన్స్ దీన్ని చదవగలవు."
+          }
+        }
+      }
+    },
+    "Its AI notes, memories, cards and map are removed, and Ask stops reading it now. The recording and its words stay, to play and search." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "దీని AI నోట్స్, జ్ఞాపకాలు, కార్డులు, మ్యాప్ తొలగిపోతాయి, Ask ఇప్పుడే దీన్ని చదవడం ఆపేస్తుంది. రికార్డింగ్, దాని మాటలు వినడానికి, వెతకడానికి ఉంటాయి."
           }
         }
       }
@@ -415,6 +595,16 @@
         }
       }
     },
+    "Keep this recording in your diary only?" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఈ రికార్డింగ్‌ను మీ డైరీలో మాత్రమే ఉంచాలా?"
+          }
+        }
+      }
+    },
     "Keep writing" : {
       "localizations" : {
         "te" : {
@@ -431,6 +621,56 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "జాబితా"
+          }
+        }
+      }
+    },
+    "Mark moment" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "క్షణాన్ని గుర్తించండి"
+          }
+        }
+      }
+    },
+    "Marked moments" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "గుర్తించిన క్షణాలు"
+          }
+        }
+      }
+    },
+    "Moment marked" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "క్షణం గుర్తించబడింది"
+          }
+        }
+      }
+    },
+    "Moment marked · %@" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "క్షణం గుర్తించబడింది · %@"
+          }
+        }
+      }
+    },
+    "My words" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "నా మాటలు"
           }
         }
       }
@@ -515,12 +755,82 @@
         }
       }
     },
+    "Open existing" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఉన్నదాన్ని తెరవండి"
+          }
+        }
+      }
+    },
     "Open question" : {
       "localizations" : {
         "te" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "తేలని ప్రశ్న"
+          }
+        }
+      }
+    },
+    "Or write a few words. Entries stay on this iPhone." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "లేదా కొన్ని మాటలు రాయండి. ఎంట్రీలు ఈ iPhoneలోనే ఉంటాయి."
+          }
+        }
+      }
+    },
+    "Paste text" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "టెక్స్ట్ పేస్ట్ చేయండి"
+          }
+        }
+      }
+    },
+    "Play %@" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ నుంచి వినండి"
+          }
+        }
+      }
+    },
+    "Play evidence, %@, %@, %lld seconds" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఆధారం వినండి, %1$@, %2$@, %3$lld సెకన్లు"
+          }
+        }
+      }
+    },
+    "Play marked moment at %@" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ వద్ద గుర్తించిన క్షణం వినండి"
+          }
+        }
+      }
+    },
+    "Play preview" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ప్రివ్యూ వినండి"
           }
         }
       }
@@ -545,12 +855,72 @@
         }
       }
     },
+    "Read evidence, %@, %@" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఆధారం చదవండి, %1$@, %2$@"
+          }
+        }
+      }
+    },
+    "Read marked moment at %@" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ వద్ద గుర్తించిన క్షణం చదవండి"
+          }
+        }
+      }
+    },
+    "Read passage" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "భాగం చదవండి"
+          }
+        }
+      }
+    },
+    "Read passage %@" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ వద్ద భాగం చదవండి"
+          }
+        }
+      }
+    },
     "Remove bookmark" : {
       "localizations" : {
         "te" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "బుక్‌మార్క్ తీసేయండి"
+          }
+        }
+      }
+    },
+    "Save another copy" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "మరో కాపీ సేవ్ చేయండి"
+          }
+        }
+      }
+    },
+    "Save entry" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఎంట్రీ సేవ్ చేయండి"
           }
         }
       }
@@ -565,12 +935,42 @@
         }
       }
     },
+    "Saved on this iPhone. Download the model to ask about this entry." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఈ iPhoneలో సేవ్ అయింది. ఈ ఎంట్రీ గురించి అడగడానికి మోడల్ డౌన్‌లోడ్ చేయండి."
+          }
+        }
+      }
+    },
+    "Saves this point in the recording to play later" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "తర్వాత వినడానికి రికార్డింగ్‌లోని ఈ చోటును సేవ్ చేస్తుంది"
+          }
+        }
+      }
+    },
     "Search your diary" : {
       "localizations" : {
         "te" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "మీ డైరీలో వెతకండి"
+          }
+        }
+      }
+    },
+    "Show all" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "అన్నీ చూపించండి"
           }
         }
       }
@@ -595,12 +995,62 @@
         }
       }
     },
+    "Showing %@" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ చూపిస్తున్నాం"
+          }
+        }
+      }
+    },
     "Shows what says it and opens its branch." : {
       "localizations" : {
         "te" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "దీన్ని ఏ మాటలు చెప్పాయో చూపి, దీని శాఖను తెరుస్తుంది."
+          }
+        }
+      }
+    },
+    "Source changed. The cited words are no longer in this entry; ask again for a current answer." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "మూలం మారింది. ఉదహరించిన మాటలు ఇప్పుడు ఈ ఎంట్రీలో లేవు; తాజా జవాబు కోసం మళ్లీ అడగండి."
+          }
+        }
+      }
+    },
+    "Start with a recording you know" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "మీకు తెలిసిన రికార్డింగ్‌తో మొదలుపెట్టండి"
+          }
+        }
+      }
+    },
+    "Stop preview" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ప్రివ్యూ ఆపండి"
+          }
+        }
+      }
+    },
+    "The day this happened. Today unless you set it; you can change it later." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఇది జరిగిన రోజు. మీరు మార్చకపోతే ఈ రోజు; తర్వాత కూడా మార్చవచ్చు."
           }
         }
       }
@@ -625,6 +1075,16 @@
         }
       }
     },
+    "There isn't enough free space on this iPhone. Free some space, then try again." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఈ iPhoneలో సరిపడా ఖాళీ స్థలం లేదు. కొంత స్థలం ఖాళీ చేసి, మళ్లీ ప్రయత్నించండి."
+          }
+        }
+      }
+    },
     "This entry was deleted." : {
       "localizations" : {
         "te" : {
@@ -635,12 +1095,72 @@
         }
       }
     },
+    "This file is already in your diary." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఈ ఫైల్ ఇప్పటికే మీ డైరీలో ఉంది."
+          }
+        }
+      }
+    },
+    "This file is empty." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఈ ఫైల్ ఖాళీగా ఉంది."
+          }
+        }
+      }
+    },
+    "This kind of file can't be imported. Choose an audio file or a text or Markdown file." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఈ రకం ఫైల్‌ను ఇంపోర్ట్ చేయలేం. ఆడియో ఫైల్ లేదా టెక్స్ట్ లేదా Markdown ఫైల్ ఎంచుకోండి."
+          }
+        }
+      }
+    },
+    "This recording is already in your diary." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఈ రికార్డింగ్ ఇప్పటికే మీ డైరీలో ఉంది."
+          }
+        }
+      }
+    },
+    "This text file is too large to import. Split it into smaller files." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఈ టెక్స్ట్ ఫైల్ ఇంపోర్ట్ చేయడానికి చాలా పెద్దది. దాన్ని చిన్న ఫైళ్లుగా విడదీయండి."
+          }
+        }
+      }
+    },
     "Title (optional)" : {
       "localizations" : {
         "te" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "శీర్షిక (ఐచ్ఛికం)"
+          }
+        }
+      }
+    },
+    "Today's entries" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఈ రోజు ఎంట్రీలు"
           }
         }
       }
@@ -695,6 +1215,16 @@
         }
       }
     },
+    "Use the file's date: %@" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఫైల్ తేదీ వాడండి: %@"
+          }
+        }
+      }
+    },
     "What happened today?" : {
       "localizations" : {
         "te" : {
@@ -711,6 +1241,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ఎవరు చదవగలరు"
+          }
+        }
+      }
+    },
+    "Who can use this entry?" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ఈ ఎంట్రీని ఎవరు వాడగలరు?"
+          }
+        }
+      }
+    },
+    "Worth revisiting" : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "మళ్లీ చూడదగినది"
           }
         }
       }
@@ -735,12 +1285,12 @@
         }
       }
     },
-    "Write your first entry" : {
+    "You bookmarked this on %@." : {
       "localizations" : {
         "te" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "మీ మొదటి ఎంట్రీ రాయండి"
+            "value" : "మీరు దీన్ని %@న బుక్‌మార్క్ చేశారు."
           }
         }
       }

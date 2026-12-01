@@ -40,7 +40,13 @@ struct Note: Identifiable, Decodable {
     var short_summary: String?
     var detailed_notes: String?
     var revision_questions: String?
+    /// 0: diary only (no AI notes, Ask, memories or map); nil in JSON from before it was sent.
+    var ai_access: Int?
     var createdAt: Date { Date(timeIntervalSince1970: TimeInterval(created_at)) }
+    var allowsAI: Bool { ai_access != 0 }
+    /// Which outputs count as written: all of them for a diary-only recording, which never gets AI notes, so no queue
+    /// (waiting notes, overnight, sections, compression) treats it as unfinished.
+    var outputsDone: [Bool] { OutputKind.allCases.map { allowsAI ? output($0) != nil : true } }
 
     func output(_ kind: OutputKind) -> String? {
         switch kind {
@@ -555,6 +561,26 @@ actor CoreEngine {
         let json = jsonString(e)
         let id = await store { sve_diary_create($0, json) }
         return id > 0 ? id : nil
+    }
+
+    /// An imported recording, saved with its day and who can read it in one write (nil: not saved).
+    nonisolated func createRecordingEntry(title: String, audioPath: String, durationSeconds: Int64, day: String,
+                                          aiAccess: Bool) async -> Int64? {
+        let e: [String: Any] = ["title": title, "audio_path": audioPath, "duration_seconds": durationSeconds, "entry_day": day,
+                                "ai_access": aiAccess, "entry_tz": TimeZone.current.identifier,
+                                "lang": await AppSettings.shared.notesLanguage]
+        let json = jsonString(e)
+        let id = await store { sve_diary_create($0, json) }
+        return id > 0 ? id : nil
+    }
+
+    /// Mark moment: the seconds marked while recording.
+    nonisolated func setMarks(_ noteID: Int64, _ secs: [Int]) async -> Bool {
+        let json = (try? JSONSerialization.data(withJSONObject: secs)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+        return await store { sve_note_marks_set($0, noteID, json) == 0 }
+    }
+    nonisolated func marks(_ noteID: Int64) async -> [Int] {
+        await store { self.decode([Int].self, self.take(sve_note_marks_json($0, noteID))) ?? [] }
     }
 
     /// Any of title, body, entry_day, bookmarked, ai_access, draft_key (Store::update_entry). False: nothing changed.

@@ -1,5 +1,6 @@
 #include "check.h"
 #include <algorithm>
+#include <set>
 #include <sqlite3.h>
 #include <cstdio>
 #include <ctime>
@@ -106,7 +107,6 @@ TEST(diary_recording_keeps_its_words_and_access) {
     Store s(":memory:");
     int64_t rec = s.create("Lecture", "en", "a.m4a", "heard words", 60);
     CHECK(!s.update_entry(rec, {{"body", "typed over"}}));
-    CHECK(!s.update_entry(rec, {{"ai_access", false}}));
     CHECK(s.update_entry(rec, {{"entry_day", "2026-09-01"}, {"bookmarked", true}}));
     json e = s.diary_entry(rec);
     CHECK_EQ(e["body"].get<std::string>(), std::string("heard words"));
@@ -265,4 +265,115 @@ TEST(diary_pages_reach_every_entry_past_the_first_page) {
     CHECK(std::adjacent_find(sorted.begin(), sorted.end()) == sorted.end());   // no entry twice
     CHECK_EQ(s.diary_list({{"day", oldest}}).size(), (size_t)2);              // the calendar's day, fetched directly
     CHECK(s.diary_list({{"after", {{"entry_day", "x"}}}}).empty());
+}
+
+TEST(diary_recording_diary_only_keeps_its_words_drops_ai_output) {
+    Store s(":memory:");
+    int64_t rec = s.create("Call with Anil", "en", "a.wav", "Anil proposed five.", 30);
+    CHECK(s.set_pieces(rec, json::parse(R"([{"start_sec":0,"text":"Anil proposed five."}])")));
+    CHECK(s.set_text_column(rec, "short_summary", "Anil proposed inviting five."));
+    CHECK(s.set_sections(rec, json::parse(R"([{"idx":0,"first_piece":0,"last_piece":0,"start_sec":0,"end_sec":30,"summary_json":"{}"}])")));
+    CHECK(s.update_entry(rec, {{"ai_access", false}}));
+    CHECK(!s.ai_allowed(rec));
+    CHECK_EQ(s.pieces(rec).size(), (size_t)1);                       // its transcript stays, to read and search
+    CHECK(s.get(rec)->transcript.has_value());
+    CHECK(!s.get(rec)->short_summary.has_value());                    // what the model wrote goes
+    CHECK(s.sections(rec).empty());
+    CHECK(s.search_pieces("Anil", 10).empty());                        // Ask cannot find it
+    for (const auto &n : s.notes_needing_memories(10)) CHECK(n.get<int64_t>() != rec);
+    CHECK_EQ(s.diary_list({{"query", "Anil"}}).size(), (size_t)1);     // the diary can
+    CHECK(s.update_entry(rec, {{"ai_access", true}}));
+    CHECK_EQ(s.search_pieces("Anil", 10).size(), (size_t)1);
+}
+
+TEST(diary_withdrawn_mid_run_publishes_nothing) {
+    Store s(":memory:");
+    int64_t rec = s.create("Beta review", "en", "a.wav", "Let's start with three testers.", 40);
+    CHECK(s.set_pieces(rec, json::parse(R"([{"start_sec":42,"text":"Let's start with three testers."}])")));
+    const int64_t rev = s.note_revision(rec);
+    CHECK(s.update_entry(rec, {{"ai_access", false}}));   // the person withdraws while a job is running
+    // What the running job then tries to save is refused.
+    CHECK(!s.set_text_column(rec, "short_summary", "Three testers agreed."));
+    CHECK(!s.claims_publish(rec, s.note_revision(rec), json::parse(R"({"nodes":[],"edges":[]})")));
+    CHECK(!s.claims_publish(rec, rev, json::parse(R"({"nodes":[],"edges":[]})")));
+    CHECK(!s.set_sections(rec, json::parse(R"([{"idx":0,"first_piece":0,"last_piece":0,"start_sec":0,"end_sec":40,"summary_json":"{}"}])")));
+    CHECK(s.add_suggestion({{"kind", "task"}, {"payload", {{"text", "send invites"}}}, {"note_id", rec}}) < 0);
+    CHECK(s.add_insight("three testers", rec) < 0);
+    int64_t mem = s.add_memory("fact", "three testers", std::nullopt);
+    CHECK(!s.add_memory_source(mem, rec, 42, "three testers", std::nullopt));
+    // Its own words and the person's marks are still saved.
+    CHECK(s.set_text_column(rec, "title", "Beta review, Thursday"));
+    CHECK(s.set_marks(rec, json::array({42, 12, 42})));
+    CHECK_EQ(s.marks(rec), json::array({12, 42}));
+    CHECK(s.set_text_column(rec, "short_summary", nullptr));   // clearing is allowed
+}
+
+TEST(diary_imported_recording_saved_with_day_and_access_at_once) {
+    Store s(":memory:");
+    int64_t id = s.create_entry({{"title", "Beta review"}, {"audio_path", "/r/import-1.wav"}, {"duration_seconds", 360},
+                                 {"entry_day", "2026-11-26"}, {"ai_access", false}});
+    CHECK(id > 0);
+    json e = s.diary_entry(id);
+    CHECK_EQ(e["capture"].get<std::string>(), std::string("recording"));
+    CHECK_EQ(e["entry_day"].get<std::string>(), std::string("2026-11-26"));
+    CHECK_EQ(e["ai_access"].get<int64_t>(), (int64_t)0);
+    CHECK_EQ(e["has_audio"].get<int64_t>(), (int64_t)1);
+    CHECK_EQ(e["duration_seconds"].get<int64_t>(), (int64_t)360);
+    CHECK(e["body"].is_null());                       // waiting to be written down
+    CHECK(s.pieces(id).empty());
+    CHECK(s.create_entry({{"title", "x"}}) < 0);       // neither words nor audio
+    CHECK(s.remove(id));
+    CHECK(s.marks(id).empty());
+}
+
+static int64_t sec_of(Store &s, int64_t id, const std::string &text) {
+    for (const auto &p : s.pieces(id)) if (p["text"] == text) return p["start_sec"].get<int64_t>();
+    return -1;
+}
+
+TEST(diary_citation_keeps_pointing_at_the_same_words_after_edits) {
+    Store s(":memory:");
+    int64_t id = write(s, "Monday call.\nLet's start with three testers.\nI'll send the invites.", true);
+    const int64_t cited = sec_of(s, id, "Let's start with three testers.");
+    CHECK(cited >= 0);
+    // A paragraph inserted before it: same words, same id.
+    CHECK(s.update_entry(id, {{"body", "Weather was bad.\nMonday call.\nLet's start with three testers.\nI'll send the invites."}}));
+    CHECK_EQ(sec_of(s, id, "Let's start with three testers."), cited);
+    // One before it deleted: still the same.
+    CHECK(s.update_entry(id, {{"body", "Let's start with three testers.\nI'll send the invites."}}));
+    CHECK_EQ(sec_of(s, id, "Let's start with three testers."), cited);
+    // Its own words changed: the old id is gone (the reader says Source changed), and never given to other words.
+    CHECK(s.update_entry(id, {{"body", "Let's start with four testers.\nI'll send the invites."}}));
+    bool found = false;
+    for (const auto &p : s.pieces(id)) if (p["start_sec"].get<int64_t>() == cited) found = true;
+    CHECK(!found);
+    CHECK(s.update_entry(id, {{"body", "Something new.\nLet's start with four testers.\nI'll send the invites."}}));
+    for (const auto &p : s.pieces(id)) CHECK(p["start_sec"].get<int64_t>() != cited);
+    // Ids stay unique within the entry.
+    std::set<int64_t> ids;
+    for (const auto &p : s.pieces(id)) ids.insert(p["start_sec"].get<int64_t>());
+    CHECK_EQ(ids.size(), s.pieces(id).size());
+}
+
+TEST(diary_vector_made_during_withdrawal_is_not_saved_or_found) {
+    Store s(":memory:");
+    int64_t rec = s.create("Beta review", "en", "a.wav", "three testers", 40);
+    CHECK(s.set_pieces(rec, json::parse(R"([{"start_sec":42,"text":"Let's start with three testers."}])")));
+    // The embedding job picks the passage...
+    json pending = s.embed_pending("m", 10);
+    CHECK_EQ(pending.size(), (size_t)1);
+    const int64_t ref = pending[0]["ref"].get<int64_t>();
+    // ...the person makes the recording diary only (its passages stay: they are its transcript)...
+    CHECK(s.update_entry(rec, {{"ai_access", false}}));
+    // ...and the finished vector is refused.
+    CHECK(!s.set_embedding("piece", ref, {1.f, 0.f}, "m", "Let's start with three testers."));
+    CHECK_EQ(s.embedding_count("m"), (int64_t)0);
+    // A vector saved before the withdrawal is not found by meaning search either.
+    CHECK(s.update_entry(rec, {{"ai_access", true}}));
+    CHECK(s.set_embedding("piece", ref, {1.f, 0.f}, "m", "Let's start with three testers."));
+    CHECK_EQ(s.embeddings("piece", "m").size(), (size_t)1);
+    // Withdrawal drops the vector, and the passage no longer resolves for meaning search.
+    CHECK(s.update_entry(rec, {{"ai_access", false}}));
+    CHECK(s.embeddings("piece", "m").empty());
+    CHECK(s.piece_refs({ref}).empty());
 }

@@ -12,21 +12,24 @@ struct NoteDetailView: View {
     let noteID: Int64
     /// The second to open at (a source link, a reminder). nil = the start.
     let startAt: Int?
+    /// Opened from a source's Play: playback starts at startAt at once.
+    var autoplay = false
     @State private var kind: Kind?
 
     enum Kind { case written, recording, missing }
 
-    init(noteID: Int64, startAt: Int? = nil) {
+    init(noteID: Int64, startAt: Int? = nil, autoplay: Bool = false) {
         self.noteID = noteID
         self.startAt = startAt
+        self.autoplay = autoplay
     }
 
     var body: some View {
         Group {
             switch kind {
             case nil: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .written: DiaryEntryView(noteID: noteID)
-            case .recording: RecordingDetailView(noteID: noteID, startAt: startAt)
+            case .written: DiaryEntryView(noteID: noteID, startAt: startAt)
+            case .recording: RecordingDetailView(noteID: noteID, startAt: startAt, autoplay: autoplay)
             case .missing: ContentUnavailableView("This came from a deleted recording.", systemImage: "trash.slash")
             }
         }
@@ -41,8 +44,15 @@ struct NoteDetailView: View {
 /// processing banner: a written entry is complete the moment it is saved.
 struct DiaryEntryView: View {
     let noteID: Int64
+    /// A cited passage (its index, the start_sec of a written passage): highlighted and scrolled to.
+    var startAt: Int? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var entry: DiaryEntry?
+    /// The cited passage's words, once its passages are read.
+    @State private var cited: String?
+    /// A citation whose passage is no longer in the entry (its words were edited or deleted).
+    @State private var sourceChanged = false
+    @State private var models = ModelManager.shared
     @State private var loaded = false
     @State private var compose: DiaryComposeRequest?
     @State private var pickingDay = false
@@ -130,6 +140,7 @@ struct DiaryEntryView: View {
     }
 
     private func content(_ e: DiaryEntry) -> some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -139,16 +150,23 @@ struct DiaryEntryView: View {
                     }
                 }
                 .accessibilityElement(children: .combine)
-                Text(e.body ?? "")
-                    .font(.body)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
+                if sourceChanged {
+                    Label("Source changed. The cited words are no longer in this entry; ask again for a current answer.",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote).foregroundStyle(Theme.warning)
+                }
+                Text("My words").font(.caption.weight(.semibold)).foregroundStyle(Theme.secondary)
+                    .accessibilityAddTraits(.isHeader)
+                paragraphs(e.body ?? "")
                 Divider()
                 Label(e.allowsAI ? "Ask and reflections can read this entry, on this phone only."
                                  : "Diary only. Ask and reflections never read this entry.",
                       systemImage: e.allowsAI ? "bubble.left.and.bubble.right" : "lock")
                     .font(.footnote).foregroundStyle(Theme.secondary)
+                if e.allowsAI && !models.isReady {
+                    Text("Saved on this iPhone. Download the model to ask about this entry.")
+                        .font(.footnote).foregroundStyle(Theme.secondary)
+                }
                 if e.updated_at > e.created_at + 60 {
                     Text("Edited \(Date(timeIntervalSince1970: TimeInterval(e.updated_at)).formatted(date: .abbreviated, time: .shortened))")
                         .font(.footnote).foregroundStyle(Theme.secondary)
@@ -156,6 +174,38 @@ struct DiaryEntryView: View {
             }
             .padding(16)
         }
+        .onChange(of: cited) { _, c in
+            guard c != nil, let i = citedParagraph(e.body ?? "") else { return }
+            withAnimation { proxy.scrollTo("p\(i)", anchor: .center) }
+        }
+        }
+    }
+
+    /// The words paragraph by paragraph, so a cited passage can be highlighted and scrolled to.
+    private func paragraphs(_ body: String) -> some View {
+        let lines = body.components(separatedBy: "\n")
+        let hit = citedParagraph(body)
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(lines.indices, id: \.self) { i in
+                Text(lines[i].isEmpty ? " " : lines[i])
+                    .font(.body)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, i == hit ? 4 : 0)
+                    .padding(.horizontal, i == hit ? 6 : 0)
+                    .background(i == hit ? Theme.chip : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                    .accessibilityLabel(i == hit ? Text("Cited passage: \(lines[i])") : Text(lines[i]))
+                    .id("p\(i)")
+            }
+        }
+    }
+
+    /// The paragraph holding the cited passage (a long paragraph is cut into several passages).
+    private func citedParagraph(_ body: String) -> Int? {
+        guard let c = cited?.trimmingCharacters(in: .whitespaces), !c.isEmpty else { return nil }
+        let probe = String(c.prefix(80))
+        return body.components(separatedBy: "\n").firstIndex { $0.contains(probe) || (!$0.trimmingCharacters(in: .whitespaces).isEmpty && c.contains($0.trimmingCharacters(in: .whitespaces))) }
     }
 
     private func dayLine(_ e: DiaryEntry) -> String {
@@ -166,6 +216,12 @@ struct DiaryEntryView: View {
 
     private func load() async {
         entry = await CoreEngine.shared.diaryEntry(noteID)
+        if let startAt {
+            // The passage with that id, or none: never other words shown as the evidence.
+            let ps = await CoreEngine.shared.pieces(noteID)
+            cited = ps.first { $0.startSec == startAt }?.text
+            sourceChanged = cited == nil
+        }
         loaded = true
     }
 
@@ -197,8 +253,18 @@ struct RecordingDetailView: View {
     let noteID: Int64
     /// The second to open at (a source link, a reminder). nil = the start.
     let startAt: Int?
+    /// A source's Play: playback starts at startAt as soon as the recording is loaded (once).
+    let autoplay: Bool
+    @State private var autoplayed = false
 
     @State private var note: Note?
+    /// Its diary row: day, bookmark, who can read it.
+    @State private var entry: DiaryEntry?
+    /// Moments marked while recording (seconds).
+    @State private var marks: [Int] = []
+    @State private var confirmAIOff = false
+    @State private var pickingDay = false
+    @State private var day = Date()
     @State private var speed: SpeedRecord?
     @State private var check: NoteCheck.Report?
     /// The outputs are stored and their check has not finished (ProcessingPipeline.checksDue).
@@ -266,7 +332,8 @@ struct RecordingDetailView: View {
         }
     }
 
-    init(noteID: Int64, startAt: Int? = nil) {
+    init(noteID: Int64, startAt: Int? = nil, autoplay: Bool = false) {
+        self.autoplay = autoplay
         self.noteID = noteID
         self.startAt = startAt
         _tab = State(initialValue: startAt == nil ? .summary : .transcript)
@@ -276,7 +343,9 @@ struct RecordingDetailView: View {
     private var isThisNoteBusy: Bool { pipeline.isBusy && pipeline.activeNoteID == noteID }
     /// A regenerate of this note is running: its progress and Stop show under the text.
     private var isRegeneratingHere: Bool { isThisNoteBusy && pipeline.regenerating?.noteID == noteID }
-    private var presenting: Bool { confirmDelete || fixing != nil || shareItem != nil || errorMessage != nil }
+    private var presenting: Bool {
+        confirmDelete || fixing != nil || shareItem != nil || errorMessage != nil || confirmAIOff || pickingDay
+    }
 
     var body: some View {
         Group {
@@ -383,6 +452,34 @@ struct RecordingDetailView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 8))
                     }
 
+                    if let e = entry, !e.allowsAI {
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Label("Diary only. No AI notes; Ask and reflections never read this recording.", systemImage: "lock")
+                                .font(.footnote).foregroundStyle(Theme.secondary)
+                            Spacer(minLength: 0)
+                            Button("Include") { Task { await setAI(true) } }
+                                .buttonStyle(.pill).font(.footnote.weight(.semibold)).frame(minHeight: 44)
+                        }
+                    }
+                    if !marks.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Marked moments").font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(marks, id: \.self) { sec in
+                                        Button { playMoment(noteID, sec) } label: {
+                                            Label(AssistantFormat.mmss(sec), systemImage: hasAudio ? "play.fill" : "text.alignleft")
+                                                .font(.subheadline.monospacedDigit()).frame(minHeight: 44).padding(.horizontal, 12)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .background(Theme.chip, in: Capsule())
+                                        .accessibilityLabel(Text(hasAudio ? "Play marked moment at \(AssistantFormat.mmss(sec))"
+                                                                          : "Read marked moment at \(AssistantFormat.mmss(sec))"))
+                                    }
+                                }
+                            }
+                        }
+                    }
                     Picker("Section", selection: $tab) {
                         ForEach(Tab.allCases) { Text($0.title).accessibilityLabel(Text($0.accessibilityTitle)).tag($0) }
                     }
@@ -459,6 +556,18 @@ struct RecordingDetailView: View {
                         Button { regenerate(nil) } label: { Label("Write it all again", systemImage: "arrow.clockwise") }
                             .disabled(pipeline.isBusy)
                     }
+                    if let e = entry {
+                        Button { Task { await updateEntry(["bookmarked": !e.isBookmarked]) } } label: {
+                            Label(e.isBookmarked ? "Remove bookmark" : "Bookmark", systemImage: e.isBookmarked ? "bookmark.slash" : "bookmark")
+                        }
+                        Button { day = e.day; pickingDay = true } label: { Label("Change day", systemImage: "calendar") }
+                        Picker("Who can read it", selection: Binding(get: { e.allowsAI }, set: { on in
+                            if on { Task { await setAI(true) } } else { confirmAIOff = true }
+                        })) {
+                            Label("Diary only", systemImage: "lock").tag(false)
+                            Label("Include in Ask & reflections", systemImage: "bubble.left.and.bubble.right").tag(true)
+                        }
+                    }
                     Button(role: .destructive) { confirmDelete = true } label: { Label("Delete note", systemImage: "trash") }
                 } label: { Image(systemName: "ellipsis.circle") }
                 .accessibilityLabel(Text("More options"))
@@ -466,6 +575,28 @@ struct RecordingDetailView: View {
         }
         .confirmationDialog("Delete this note and its recording?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { deleteNote() }
+        }
+        .confirmationDialog("Keep this recording in your diary only?", isPresented: $confirmAIOff, titleVisibility: .visible) {
+            Button("Diary only") { Task { await setAI(false) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Its AI notes, memories, cards and map are removed, and Ask stops reading it now. The recording and its words stay, to play and search.")
+        }
+        .sheet(isPresented: $pickingDay) {
+            NavigationStack {
+                DatePicker("Day", selection: $day, in: ...Date(), displayedComponents: .date)
+                    .datePickerStyle(.graphical)
+                    .padding()
+                    .navigationTitle("Change day")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { pickingDay = false } }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Save") { Task { await updateEntry(["entry_day": AssistantFormat.ymd(day)]); pickingDay = false } }
+                        }
+                    }
+            }
+            .presentationDetents([.medium, .large])
         }
         .sheet(item: $shareItem) { ActivityView(items: $0.items) }
         .navigationDestination(item: $openMoment) { NoteDetailView(noteID: $0.noteID, startAt: $0.startSec) }
@@ -599,7 +730,7 @@ struct RecordingDetailView: View {
 
     private var showsRegenerateAll: Bool {
         guard let n = note else { return false }
-        return RegenerateRules.showsRegenerateAll(hasTranscript: hasTranscript, outputs: OutputKind.allCases.map { n.output($0) != nil },
+        return RegenerateRules.showsRegenerateAll(hasTranscript: hasTranscript, outputs: n.outputsDone,
                                                   noteBusy: isThisNoteBusy, aiReady: models.isReady, overnight: pipeline.isOvernight(noteID))
     }
 
@@ -864,6 +995,22 @@ struct RecordingDetailView: View {
 
     // MARK: data
 
+    private func updateEntry(_ fields: [String: Any]) async {
+        if await CoreEngine.shared.updateEntry(noteID, fields) {
+            await load()
+            NotificationCenter.default.post(name: .notesChanged, object: nil)
+            NotificationCenter.default.post(name: .assistantChanged, object: nil)
+        } else {
+            errorMessage = "update"
+        }
+    }
+
+    /// Off: what AI made goes now (the store, and Ask's chats). On: the notes are written again.
+    private func setAI(_ on: Bool) async {
+        await updateEntry(["ai_access": on])
+        if on, entry?.allowsAI == true { await pipeline.tryAgain(noteID: noteID) }
+    }
+
     private func load() async {
         let previous = note
         let n = await CoreEngine.shared.note(noteID)
@@ -881,6 +1028,15 @@ struct RecordingDetailView: View {
         if let n, n.detailed_notes == nil || n.revision_questions == nil {
             workLeft = await FinishNowController.work(for: n)
         }
+        entry = await CoreEngine.shared.diaryEntry(noteID)
+        marks = await CoreEngine.shared.marks(noteID)
+        if autoplay, !autoplayed, let sec = startAt, let p = AudioRecorder.existingAudioPath(n?.audio_path) {
+            autoplayed = true
+            pieces = ps
+            playChapter(p, sec)
+        }
+        // A diary-only recording has no AI notes: it opens on its words.
+        if let entry, !entry.allowsAI, startAt == nil, note == nil { tab = .transcript }
         note = n
         pieces = ps
         loaded = true
