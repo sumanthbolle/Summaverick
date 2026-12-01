@@ -485,12 +485,12 @@
         }
       }
     },
-    "I couldn't read the audio in this file. Try another file, or export it again as M4A or WAV." : {
+    "I couldn't read all of the audio in this file, so nothing was saved. Try again, or export it again as M4A or WAV." : {
       "localizations" : {
         "te" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ఈ ఫైల్‌లోని ఆడియోను చదవలేకపోయాను. వేరే ఫైల్ ప్రయత్నించండి, లేదా దాన్ని మళ్లీ M4A లేదా WAVగా ఎక్స్‌పోర్ట్ చేయండి."
+            "value" : "ఈ ఫైల్‌లోని ఆడియో మొత్తాన్ని చదవలేకపోయాను, అందుకే ఏదీ సేవ్ కాలేదు. మళ్లీ ప్రయత్నించండి, లేదా దాన్ని మళ్లీ M4A లేదా WAVగా ఎక్స్‌పోర్ట్ చేయండి."
           }
         }
       }
@@ -1011,6 +1011,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "దీన్ని ఏ మాటలు చెప్పాయో చూపి, దీని శాఖను తెరుస్తుంది."
+          }
+        }
+      }
+    },
+    "Source changed. The cited words are no longer in this entry; ask again for a current answer." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "మూలం మారింది. ఉదహరించిన మాటలు ఇప్పుడు ఈ ఎంట్రీలో లేవు; తాజా జవాబు కోసం మళ్లీ అడగండి."
           }
         }
       }

@@ -1,5 +1,6 @@
 #include "check.h"
 #include <algorithm>
+#include <set>
 #include <sqlite3.h>
 #include <cstdio>
 #include <ctime>
@@ -323,4 +324,56 @@ TEST(diary_imported_recording_saved_with_day_and_access_at_once) {
     CHECK(s.create_entry({{"title", "x"}}) < 0);       // neither words nor audio
     CHECK(s.remove(id));
     CHECK(s.marks(id).empty());
+}
+
+static int64_t sec_of(Store &s, int64_t id, const std::string &text) {
+    for (const auto &p : s.pieces(id)) if (p["text"] == text) return p["start_sec"].get<int64_t>();
+    return -1;
+}
+
+TEST(diary_citation_keeps_pointing_at_the_same_words_after_edits) {
+    Store s(":memory:");
+    int64_t id = write(s, "Monday call.\nLet's start with three testers.\nI'll send the invites.", true);
+    const int64_t cited = sec_of(s, id, "Let's start with three testers.");
+    CHECK(cited >= 0);
+    // A paragraph inserted before it: same words, same id.
+    CHECK(s.update_entry(id, {{"body", "Weather was bad.\nMonday call.\nLet's start with three testers.\nI'll send the invites."}}));
+    CHECK_EQ(sec_of(s, id, "Let's start with three testers."), cited);
+    // One before it deleted: still the same.
+    CHECK(s.update_entry(id, {{"body", "Let's start with three testers.\nI'll send the invites."}}));
+    CHECK_EQ(sec_of(s, id, "Let's start with three testers."), cited);
+    // Its own words changed: the old id is gone (the reader says Source changed), and never given to other words.
+    CHECK(s.update_entry(id, {{"body", "Let's start with four testers.\nI'll send the invites."}}));
+    bool found = false;
+    for (const auto &p : s.pieces(id)) if (p["start_sec"].get<int64_t>() == cited) found = true;
+    CHECK(!found);
+    CHECK(s.update_entry(id, {{"body", "Something new.\nLet's start with four testers.\nI'll send the invites."}}));
+    for (const auto &p : s.pieces(id)) CHECK(p["start_sec"].get<int64_t>() != cited);
+    // Ids stay unique within the entry.
+    std::set<int64_t> ids;
+    for (const auto &p : s.pieces(id)) ids.insert(p["start_sec"].get<int64_t>());
+    CHECK_EQ(ids.size(), s.pieces(id).size());
+}
+
+TEST(diary_vector_made_during_withdrawal_is_not_saved_or_found) {
+    Store s(":memory:");
+    int64_t rec = s.create("Beta review", "en", "a.wav", "three testers", 40);
+    CHECK(s.set_pieces(rec, json::parse(R"([{"start_sec":42,"text":"Let's start with three testers."}])")));
+    // The embedding job picks the passage...
+    json pending = s.embed_pending("m", 10);
+    CHECK_EQ(pending.size(), (size_t)1);
+    const int64_t ref = pending[0]["ref"].get<int64_t>();
+    // ...the person makes the recording diary only (its passages stay: they are its transcript)...
+    CHECK(s.update_entry(rec, {{"ai_access", false}}));
+    // ...and the finished vector is refused.
+    CHECK(!s.set_embedding("piece", ref, {1.f, 0.f}, "m", "Let's start with three testers."));
+    CHECK_EQ(s.embedding_count("m"), (int64_t)0);
+    // A vector saved before the withdrawal is not found by meaning search either.
+    CHECK(s.update_entry(rec, {{"ai_access", true}}));
+    CHECK(s.set_embedding("piece", ref, {1.f, 0.f}, "m", "Let's start with three testers."));
+    CHECK_EQ(s.embeddings("piece", "m").size(), (size_t)1);
+    // Withdrawal drops the vector, and the passage no longer resolves for meaning search.
+    CHECK(s.update_entry(rec, {{"ai_access", false}}));
+    CHECK(s.embeddings("piece", "m").empty());
+    CHECK(s.piece_refs({ref}).empty());
 }
