@@ -184,6 +184,21 @@ Text becomes a written entry, word for word. Audio is converted (`DiaryImport.co
 to the 16 kHz mono 16-bit WAV the recorder writes, via `<name>.part.wav` moved into place when complete, after a free
 space check; it becomes a recording on the chosen day and is queued (`processWaitingNotes`). A failure names its
 recovery and removes partial files; the original stays where it was.
+
+An imported recording is saved with its day and access in one row (`create_entry` with `audio_path`), so no moment
+exists where it has AI access it was not given. A file handed over while the app is locked waits until unlock: no
+file name or words show before. The import sheet defaults the day to the recording's own creation date when it has
+one (said so under the date), plays a preview, and offers Open existing / Save another copy for a file imported
+before. Import on Today is a menu: From Files, or Paste text (a new entry with the clipboard's words).
+
+Publishing re-checks permission: the store refuses the model's summary, notes and questions, sections, section parts,
+cards, relations, insights, memory sources, topic links and a decision map for a note that is diary only, so a job
+that was running when access was withdrawn publishes nothing. Written passages carry their index as `start_sec`, so a
+citation opens that passage highlighted. `SourceButton` is the one citation control (day, title, Play m:ss or Read
+passage, deleted entries disabled). Mark moment (recorder) saves seconds at once by the recording's file name and
+moves them to `note_marks` when the note exists; the recording shows them as Marked moments. Today: Write and Import
+side by side (stacked at large text), a first-visit card, Today's entries, and one Worth revisiting bookmark (Open,
+Later for a week, Don't resurface; settings `revisit.*`).
 Recordings keep AI access; their words and access are not edited from the diary. The app switcher shows
 `PrivacyCover` while the app is not active.
 

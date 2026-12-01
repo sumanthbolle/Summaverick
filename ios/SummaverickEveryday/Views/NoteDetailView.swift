@@ -25,7 +25,7 @@ struct NoteDetailView: View {
         Group {
             switch kind {
             case nil: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .written: DiaryEntryView(noteID: noteID)
+            case .written: DiaryEntryView(noteID: noteID, startAt: startAt)
             case .recording: RecordingDetailView(noteID: noteID, startAt: startAt)
             case .missing: ContentUnavailableView("This came from a deleted recording.", systemImage: "trash.slash")
             }
@@ -41,8 +41,13 @@ struct NoteDetailView: View {
 /// processing banner: a written entry is complete the moment it is saved.
 struct DiaryEntryView: View {
     let noteID: Int64
+    /// A cited passage (its index, the start_sec of a written passage): highlighted and scrolled to.
+    var startAt: Int? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var entry: DiaryEntry?
+    /// The cited passage's words, once its passages are read.
+    @State private var cited: String?
+    @State private var models = ModelManager.shared
     @State private var loaded = false
     @State private var compose: DiaryComposeRequest?
     @State private var pickingDay = false
@@ -130,6 +135,7 @@ struct DiaryEntryView: View {
     }
 
     private func content(_ e: DiaryEntry) -> some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -139,16 +145,18 @@ struct DiaryEntryView: View {
                     }
                 }
                 .accessibilityElement(children: .combine)
-                Text(e.body ?? "")
-                    .font(.body)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text("My words").font(.caption.weight(.semibold)).foregroundStyle(Theme.secondary)
+                    .accessibilityAddTraits(.isHeader)
+                paragraphs(e.body ?? "")
                 Divider()
                 Label(e.allowsAI ? "Ask and reflections can read this entry, on this phone only."
                                  : "Diary only. Ask and reflections never read this entry.",
                       systemImage: e.allowsAI ? "bubble.left.and.bubble.right" : "lock")
                     .font(.footnote).foregroundStyle(Theme.secondary)
+                if e.allowsAI && !models.isReady {
+                    Text("Saved on this iPhone. Download the model to ask about this entry.")
+                        .font(.footnote).foregroundStyle(Theme.secondary)
+                }
                 if e.updated_at > e.created_at + 60 {
                     Text("Edited \(Date(timeIntervalSince1970: TimeInterval(e.updated_at)).formatted(date: .abbreviated, time: .shortened))")
                         .font(.footnote).foregroundStyle(Theme.secondary)
@@ -156,6 +164,38 @@ struct DiaryEntryView: View {
             }
             .padding(16)
         }
+        .onChange(of: cited) { _, c in
+            guard c != nil, let i = citedParagraph(e.body ?? "") else { return }
+            withAnimation { proxy.scrollTo("p\(i)", anchor: .center) }
+        }
+        }
+    }
+
+    /// The words paragraph by paragraph, so a cited passage can be highlighted and scrolled to.
+    private func paragraphs(_ body: String) -> some View {
+        let lines = body.components(separatedBy: "\n")
+        let hit = citedParagraph(body)
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(lines.indices, id: \.self) { i in
+                Text(lines[i].isEmpty ? " " : lines[i])
+                    .font(.body)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, i == hit ? 4 : 0)
+                    .padding(.horizontal, i == hit ? 6 : 0)
+                    .background(i == hit ? Theme.chip : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                    .accessibilityLabel(i == hit ? Text("Cited passage: \(lines[i])") : Text(lines[i]))
+                    .id("p\(i)")
+            }
+        }
+    }
+
+    /// The paragraph holding the cited passage (a long paragraph is cut into several passages).
+    private func citedParagraph(_ body: String) -> Int? {
+        guard let c = cited?.trimmingCharacters(in: .whitespaces), !c.isEmpty else { return nil }
+        let probe = String(c.prefix(80))
+        return body.components(separatedBy: "\n").firstIndex { $0.contains(probe) || (!$0.trimmingCharacters(in: .whitespaces).isEmpty && c.contains($0.trimmingCharacters(in: .whitespaces))) }
     }
 
     private func dayLine(_ e: DiaryEntry) -> String {
@@ -166,6 +206,10 @@ struct DiaryEntryView: View {
 
     private func load() async {
         entry = await CoreEngine.shared.diaryEntry(noteID)
+        if let startAt {
+            let ps = await CoreEngine.shared.pieces(noteID)
+            cited = (ps.first { $0.startSec == startAt } ?? ps.first)?.text
+        }
         loaded = true
     }
 
@@ -201,6 +245,8 @@ struct RecordingDetailView: View {
     @State private var note: Note?
     /// Its diary row: day, bookmark, who can read it.
     @State private var entry: DiaryEntry?
+    /// Moments marked while recording (seconds).
+    @State private var marks: [Int] = []
     @State private var confirmAIOff = false
     @State private var pickingDay = false
     @State private var day = Date()
@@ -397,6 +443,25 @@ struct RecordingDetailView: View {
                             Spacer(minLength: 0)
                             Button("Include") { Task { await setAI(true) } }
                                 .buttonStyle(.pill).font(.footnote.weight(.semibold)).frame(minHeight: 44)
+                        }
+                    }
+                    if !marks.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Marked moments").font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(marks, id: \.self) { sec in
+                                        Button { playMoment(noteID, sec) } label: {
+                                            Label(AssistantFormat.mmss(sec), systemImage: hasAudio ? "play.fill" : "text.alignleft")
+                                                .font(.subheadline.monospacedDigit()).frame(minHeight: 44).padding(.horizontal, 12)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .background(Theme.chip, in: Capsule())
+                                        .accessibilityLabel(Text(hasAudio ? "Play marked moment at \(AssistantFormat.mmss(sec))"
+                                                                          : "Read marked moment at \(AssistantFormat.mmss(sec))"))
+                                    }
+                                }
+                            }
                         }
                     }
                     Picker("Section", selection: $tab) {
@@ -948,6 +1013,7 @@ struct RecordingDetailView: View {
             workLeft = await FinishNowController.work(for: n)
         }
         entry = await CoreEngine.shared.diaryEntry(noteID)
+        marks = await CoreEngine.shared.marks(noteID)
         // A diary-only recording has no AI notes: it opens on its words.
         if let entry, !entry.allowsAI, startAt == nil, note == nil { tab = .transcript }
         note = n

@@ -409,3 +409,37 @@ final class RecordingActivities {
         }
     }
 }
+
+
+/// Mark moment: the seconds marked during a recording, kept by the recording's file name until its note exists
+/// (Stop, or the next launch for a recording the app was closed in), then saved with the note (note_marks). Marks are
+/// playback bookmarks: kept whatever the note's AI access.
+enum RecordingMarks {
+    private static func key(_ audioPath: String) -> String {
+        "marks.pending." + ((audioPath as NSString).lastPathComponent as NSString).deletingPathExtension
+    }
+
+    static func pending(audioPath: String) -> [Int] { UserDefaults.standard.array(forKey: key(audioPath)) as? [Int] ?? [] }
+
+    /// Adds a mark at once (a kill keeps it). Returns false for the same second marked twice.
+    @discardableResult
+    static func add(_ sec: Int, audioPath: String) -> Bool {
+        var m = pending(audioPath: audioPath)
+        guard !m.contains(sec) else { return false }
+        m.append(sec)
+        UserDefaults.standard.set(m.sorted(), forKey: key(audioPath))
+        return true
+    }
+
+    static func remove(_ sec: Int, audioPath: String) {
+        UserDefaults.standard.set(pending(audioPath: audioPath).filter { $0 != sec }, forKey: key(audioPath))
+    }
+
+    static func attach(audioPath: String, noteID: Int64) async {
+        let m = pending(audioPath: audioPath)
+        guard !m.isEmpty else { return }
+        if await CoreEngine.shared.setMarks(noteID, m) { UserDefaults.standard.removeObject(forKey: key(audioPath)) }
+    }
+
+    static func discard(audioPath: String) { UserDefaults.standard.removeObject(forKey: key(audioPath)) }
+}

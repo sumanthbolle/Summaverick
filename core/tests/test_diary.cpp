@@ -284,3 +284,43 @@ TEST(diary_recording_diary_only_keeps_its_words_drops_ai_output) {
     CHECK(s.update_entry(rec, {{"ai_access", true}}));
     CHECK_EQ(s.search_pieces("Anil", 10).size(), (size_t)1);
 }
+
+TEST(diary_withdrawn_mid_run_publishes_nothing) {
+    Store s(":memory:");
+    int64_t rec = s.create("Beta review", "en", "a.wav", "Let's start with three testers.", 40);
+    CHECK(s.set_pieces(rec, json::parse(R"([{"start_sec":42,"text":"Let's start with three testers."}])")));
+    const int64_t rev = s.note_revision(rec);
+    CHECK(s.update_entry(rec, {{"ai_access", false}}));   // the person withdraws while a job is running
+    // What the running job then tries to save is refused.
+    CHECK(!s.set_text_column(rec, "short_summary", "Three testers agreed."));
+    CHECK(!s.claims_publish(rec, s.note_revision(rec), json::parse(R"({"nodes":[],"edges":[]})")));
+    CHECK(!s.claims_publish(rec, rev, json::parse(R"({"nodes":[],"edges":[]})")));
+    CHECK(!s.set_sections(rec, json::parse(R"([{"idx":0,"first_piece":0,"last_piece":0,"start_sec":0,"end_sec":40,"summary_json":"{}"}])")));
+    CHECK(s.add_suggestion({{"kind", "task"}, {"payload", {{"text", "send invites"}}}, {"note_id", rec}}) < 0);
+    CHECK(s.add_insight("three testers", rec) < 0);
+    int64_t mem = s.add_memory("fact", "three testers", std::nullopt);
+    CHECK(!s.add_memory_source(mem, rec, 42, "three testers", std::nullopt));
+    // Its own words and the person's marks are still saved.
+    CHECK(s.set_text_column(rec, "title", "Beta review, Thursday"));
+    CHECK(s.set_marks(rec, json::array({42, 12, 42})));
+    CHECK_EQ(s.marks(rec), json::array({12, 42}));
+    CHECK(s.set_text_column(rec, "short_summary", nullptr));   // clearing is allowed
+}
+
+TEST(diary_imported_recording_saved_with_day_and_access_at_once) {
+    Store s(":memory:");
+    int64_t id = s.create_entry({{"title", "Beta review"}, {"audio_path", "/r/import-1.wav"}, {"duration_seconds", 360},
+                                 {"entry_day", "2026-11-26"}, {"ai_access", false}});
+    CHECK(id > 0);
+    json e = s.diary_entry(id);
+    CHECK_EQ(e["capture"].get<std::string>(), std::string("recording"));
+    CHECK_EQ(e["entry_day"].get<std::string>(), std::string("2026-11-26"));
+    CHECK_EQ(e["ai_access"].get<int64_t>(), (int64_t)0);
+    CHECK_EQ(e["has_audio"].get<int64_t>(), (int64_t)1);
+    CHECK_EQ(e["duration_seconds"].get<int64_t>(), (int64_t)360);
+    CHECK(e["body"].is_null());                       // waiting to be written down
+    CHECK(s.pieces(id).empty());
+    CHECK(s.create_entry({{"title", "x"}}) < 0);       // neither words nor audio
+    CHECK(s.remove(id));
+    CHECK(s.marks(id).empty());
+}

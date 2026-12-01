@@ -563,6 +563,26 @@ actor CoreEngine {
         return id > 0 ? id : nil
     }
 
+    /// An imported recording, saved with its day and who can read it in one write (nil: not saved).
+    nonisolated func createRecordingEntry(title: String, audioPath: String, durationSeconds: Int64, day: String,
+                                          aiAccess: Bool) async -> Int64? {
+        let e: [String: Any] = ["title": title, "audio_path": audioPath, "duration_seconds": durationSeconds, "entry_day": day,
+                                "ai_access": aiAccess, "entry_tz": TimeZone.current.identifier,
+                                "lang": await AppSettings.shared.notesLanguage]
+        let json = jsonString(e)
+        let id = await store { sve_diary_create($0, json) }
+        return id > 0 ? id : nil
+    }
+
+    /// Mark moment: the seconds marked while recording.
+    nonisolated func setMarks(_ noteID: Int64, _ secs: [Int]) async -> Bool {
+        let json = (try? JSONSerialization.data(withJSONObject: secs)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+        return await store { sve_note_marks_set($0, noteID, json) == 0 }
+    }
+    nonisolated func marks(_ noteID: Int64) async -> [Int] {
+        await store { self.decode([Int].self, self.take(sve_note_marks_json($0, noteID))) ?? [] }
+    }
+
     /// Any of title, body, entry_day, bookmarked, ai_access, draft_key (Store::update_entry). False: nothing changed.
     /// AI access withdrawn: Ask's chats lose every turn that cited the entry or may hold its words (and an answer
     /// still being written from it is dropped when it arrives) before the store stops AI reading it, so no earlier

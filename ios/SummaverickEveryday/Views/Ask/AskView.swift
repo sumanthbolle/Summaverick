@@ -459,17 +459,7 @@ struct AskView: View {
     }
 
     private func sourceLink(_ src: Source) -> some View {
-        let title = src.title.isEmpty ? String(localized: "Recording") : src.title
-        return Button { router.openNote = (src.noteID, src.startSec) } label: {
-            Text(verbatim: "▶ \(title) @\(AssistantFormat.mmss(src.startSec))")
-                .font(.subheadline.weight(.medium))
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(Theme.accent)
-        .accessibilityLabel(Text("Open the recording: \(title) at \(AssistantFormat.mmss(src.startSec))"))
+        SourceButton(noteID: src.noteID, startSec: src.startSec, title: src.title)
     }
 
     /// A medicine answer naming several medicines cannot become one reminder (it could not follow each

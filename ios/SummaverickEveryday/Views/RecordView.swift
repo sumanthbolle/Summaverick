@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct RecordView: View {
+    /// The moment just marked, for its confirmation and Undo (nil once it fades).
+    @State private var lastMark: Int?
     @Environment(\.dismiss) private var dismiss
     @State private var controller = RecordingController.shared
     @State private var live = LiveTranscriber.shared
@@ -82,6 +84,26 @@ struct RecordView: View {
             if controller.isRecording { liveTranscript }
 
             Spacer()
+
+            if controller.isRecording {
+                Button { markMoment() } label: {
+                    Label("Mark moment", systemImage: "bookmark")
+                        .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.pill)
+                .padding(.horizontal, 24)
+                .accessibilityHint(Text("Saves this point in the recording to play later"))
+            }
+            if let m = lastMark {
+                HStack(spacing: 12) {
+                    Text("Moment marked · \(timeString(TimeInterval(m)))").font(.footnote.weight(.semibold))
+                    Button("Undo") { undoMark(m) }.font(.footnote.weight(.semibold)).frame(minHeight: 44)
+                }
+                .padding(.horizontal, 16)
+                .background(Theme.chip, in: Capsule())
+                .transition(.opacity)
+                .accessibilityElement(children: .contain)
+            }
 
             Button { stopAndProcess() } label: {
                 Label("Stop and write my notes", systemImage: "stop.fill")
@@ -166,8 +188,29 @@ struct RecordView: View {
     }
 
     private func cancel() {
+        if let p = controller.recorder.currentURL?.path { RecordingMarks.discard(audioPath: p) }
         controller.cancel()   // deletes the audio after the piece in flight is dropped
         dismiss()
+    }
+
+    /// Saved at once with the recording's file; the line confirms it without stopping anything.
+    private func markMoment() {
+        guard let p = controller.recorder.currentURL?.path else { return }
+        let sec = Int(controller.elapsed)
+        RecordingMarks.add(sec, audioPath: p)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        withAnimation { lastMark = sec }
+        UIAccessibility.post(notification: .announcement, argument: String(localized: "Moment marked"))
+        let shown = sec
+        Task {
+            try? await Task.sleep(for: .seconds(4))
+            if lastMark == shown { withAnimation { lastMark = nil } }
+        }
+    }
+
+    private func undoMark(_ sec: Int) {
+        if let p = controller.recorder.currentURL?.path { RecordingMarks.remove(sec, audioPath: p) }
+        withAnimation { lastMark = nil }
     }
 
     private func stopAndProcess() {

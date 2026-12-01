@@ -90,6 +90,8 @@ struct TodayView: View {
     @State private var picking = false
     @State private var importing: ImportCandidate?
     @State private var importFailure: DiaryImport.Failure?
+    /// One bookmarked entry worth reopening (Worth revisiting), or nil.
+    @State private var revisit: DiaryEntry?
     @AppStorage(SetupFlow.dayCardDismissedKey) private var dayCardDismissed = false
     @AppStorage("ai.unsupportedShown") private var unsupportedShown = false
 
@@ -144,7 +146,7 @@ struct TodayView: View {
                 }
             }
             .sheet(item: $compose) { req in
-                DiaryComposer(editing: req.editing)
+                DiaryComposer(editing: req.editing, prefill: req.prefill)
             }
             .fileImporter(isPresented: $picking, allowedContentTypes: DiaryImport.types, allowsMultipleSelection: false) { result in
                 if case .success(let urls) = result, let url = urls.first { prepareImport(url) }
@@ -156,11 +158,9 @@ struct TodayView: View {
                 Button("OK", role: .cancel) {}
             }
             // A file opened in Summaverick from another app (Files, Voice Memos' Save to Files, Mail).
-            .onChange(of: router.importURL) { _, url in
-                guard let url else { return }
-                router.importURL = nil
-                prepareImport(url)
-            }
+            .onChange(of: router.importURL) { _, _ in takeOpenedFile() }
+            // A file handed over while locked waits: nothing about it (name, words) shows before unlock.
+            .onChange(of: lock.isLocked) { _, _ in takeOpenedFile() }
             .onChange(of: compose != nil || picking || importing != nil || importFailure != nil) { _, open in
                 PresentationGate.shared.set("today.compose", open)
             }
@@ -249,16 +249,11 @@ struct TodayView: View {
     /// Write leads; Record stays in the tab bar below.
     private var captureRow: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Button { compose = DiaryComposeRequest(editing: nil) } label: {
-                Label(newDraft == nil ? "Write" : "Continue writing", systemImage: "square.and.pencil")
-                    .font(.headline).frame(maxWidth: .infinity, minHeight: 50)
+            // Write and Import side by side, in the same places every visit; stacked at accessibility text sizes.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { writeButton; importButton }
+                VStack(spacing: 10) { writeButton; importButton }
             }
-            .buttonStyle(.pillProminent)
-            Button { picking = true } label: {
-                Label("Import a recording or text", systemImage: "square.and.arrow.down")
-                    .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .buttonStyle(.pill)
             if let d = newDraft {
                 Button { compose = DiaryComposeRequest(editing: nil) } label: {
                     HStack(spacing: 10) {
@@ -281,6 +276,12 @@ struct TodayView: View {
         }
     }
 
+    private func takeOpenedFile() {
+        guard !lock.isLocked, let url = router.importURL else { return }
+        router.importURL = nil
+        prepareImport(url)
+    }
+
     private func prepareImport(_ url: URL) {
         Task {
             let result = await Task.detached(priority: .userInitiated) { DiaryImport.prepare(url) }.value
@@ -291,6 +292,29 @@ struct TodayView: View {
             case .failure(let f): importFailure = f
             }
         }
+    }
+
+    private var writeButton: some View {
+        Button { compose = DiaryComposeRequest(editing: nil) } label: {
+            Label(newDraft == nil ? "Write" : "Continue writing", systemImage: "square.and.pencil")
+                .font(.headline).lineLimit(1).frame(maxWidth: .infinity, minHeight: 50)
+        }
+        .buttonStyle(.pillProminent)
+    }
+
+    /// Files (a Voice Memo saved there, an audio or text file), or the clipboard into a new entry.
+    private var importButton: some View {
+        Menu {
+            Button { picking = true } label: { Label("From Files", systemImage: "folder") }
+            Button {
+                compose = DiaryComposeRequest(editing: nil, prefill: UIPasteboard.general.string ?? "")
+            } label: { Label("Paste text", systemImage: "doc.on.clipboard") }
+        } label: {
+            Label("Import", systemImage: "square.and.arrow.down")
+                .font(.headline).lineLimit(1).frame(maxWidth: .infinity, minHeight: 50)
+        }
+        .buttonStyle(.pill)
+        .accessibilityHint(Text("A Voice Memo, an audio or text file, or pasted text"))
     }
 
     private func draftExcerpt(_ d: DiaryDraft) -> String {
@@ -319,20 +343,23 @@ struct TodayView: View {
                 }
             } else if loaded && todayEntries.isEmpty && earlierEntries.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("A few words are enough. Entries stay on this phone.").font(.body).foregroundStyle(Theme.secondary)
-                    Button { compose = DiaryComposeRequest(editing: nil) } label: {
-                        Text("Write your first entry").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
-                    }
-                    .buttonStyle(.pill)
+                    Text("Start with a recording you know").font(.headline)
+                    Text("Choose a Voice Memo or text file from Files. Then ask about it, and play the sentence that answers you.")
+                        .font(.body).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
                     Button { picking = true } label: {
-                        Text("Import something you already have").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                        Text("Choose from Files").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
                     }
                     .buttonStyle(.pill)
+                    Text("Or write a few words. Entries stay on this iPhone.").font(.footnote).foregroundStyle(Theme.secondary)
                 }
                 .padding(14)
                 .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
             } else {
-                if !todayEntries.isEmpty { diaryCards(todayEntries, showsDay: false) }
+                if !todayEntries.isEmpty {
+                    Text("Today's entries").font(.headline).foregroundStyle(Theme.secondary).accessibilityAddTraits(.isHeader)
+                    diaryCards(todayEntries, showsDay: false)
+                }
+                if let r = revisit { revisitCard(r) }
                 if !earlierEntries.isEmpty {
                     Text("Earlier").font(.headline).foregroundStyle(Theme.secondary).accessibilityAddTraits(.isHeader)
                     diaryCards(earlierEntries, showsDay: true)
@@ -371,6 +398,26 @@ struct TodayView: View {
         if let t { todayEntries = t }
         if let older { earlierEntries = older }
         newDraft = await e.draft(key: "new")
+        revisit = await Revisit.pick()
+    }
+
+    private func revisitCard(_ r: DiaryEntry) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Worth revisiting").font(.headline).foregroundStyle(Theme.secondary).accessibilityAddTraits(.isHeader)
+            Text("You bookmarked this on \(r.day.formatted(.dateTime.weekday(.wide).day().month(.wide))).")
+                .font(.footnote).foregroundStyle(Theme.secondary)
+            Text(r.heading).font(.body.weight(.semibold)).lineLimit(2)
+            HStack(spacing: 8) {
+                Button("Open") { path.append(DiaryRoute.entry(r.id)) }.buttonStyle(.pill).frame(minHeight: 44)
+                Button("Later") { Task { await Revisit.later(r.id); revisit = await Revisit.pick() } }
+                    .buttonStyle(.pill).frame(minHeight: 44)
+                Button("Don't resurface") { Task { await Revisit.hide(r.id); revisit = await Revisit.pick() } }
+                    .buttonStyle(.pill).frame(minHeight: 44)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
     }
 
     // MARK: sections
@@ -890,6 +937,8 @@ enum DiaryRoute: Hashable {
 /// What the composer is opened for: a new entry, or an edit of a written one.
 struct DiaryComposeRequest: Identifiable {
     let editing: DiaryEntry?
+    /// Words to start a new entry with (Paste text).
+    var prefill: String? = nil
     var id: String { editing.map { "note.\($0.id)" } ?? "new" }
 }
 
@@ -946,11 +995,68 @@ struct DiaryCard: View {
     }
 }
 
+/// A citation, the same everywhere: the entry's day and title and exactly where it goes, Play m:ss for a recording
+/// with its audio, Read passage for written words or a recording whose audio has gone. A deleted entry says so and
+/// opens nothing. Read aloud as "Play evidence, Beta review, Thursday, 42 seconds".
+struct SourceButton: View {
+    let noteID: Int64
+    let startSec: Int
+    let title: String
+    @Environment(Router.self) private var router
+    @State private var entry: DiaryEntry?
+    @State private var resolved = false
+
+    var body: some View {
+        Button { router.openNote = (noteID, startSec) } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: icon).accessibilityHidden(true)
+                Text(verbatim: line).multilineTextAlignment(.leading)
+            }
+            .font(.subheadline.weight(.medium))
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(gone ? Theme.secondary : Theme.accent)
+        .disabled(gone)
+        .accessibilityLabel(Text(verbatim: spoken))
+        .task(id: noteID) {
+            entry = await CoreEngine.shared.diaryEntry(noteID)
+            resolved = true
+        }
+    }
+
+    private var gone: Bool { resolved && entry == nil }
+    /// A recording whose audio is still kept (expired audio: its transcript is read instead).
+    private var plays: Bool { entry.map { !$0.isWritten && $0.hasAudio } ?? true }
+    private var name: String {
+        let t = title.trimmingCharacters(in: .whitespaces)
+        return t.isEmpty ? (entry?.heading ?? String(localized: "Entry")) : t
+    }
+    private var icon: String { gone ? "trash.slash" : (entry?.isWritten == true || !plays ? "text.alignleft" : "play.fill") }
+    private var action: String {
+        if gone { return String(localized: "Deleted entry") }
+        if entry?.isWritten == true { return String(localized: "Read passage") }
+        return plays ? String(localized: "Play \(AssistantFormat.mmss(startSec))") : String(localized: "Read passage \(AssistantFormat.mmss(startSec))")
+    }
+    private var line: String {
+        guard let e = entry else { return "\(name) · \(action)" }
+        return "\(e.day.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))) · \(name) · \(action)"
+    }
+    private var spoken: String {
+        if gone { return String(localized: "\(name), deleted entry") }
+        let day = entry?.day.formatted(.dateTime.weekday(.wide)) ?? ""
+        if entry?.isWritten == true || !plays { return String(localized: "Read evidence, \(name), \(day)") }
+        return String(localized: "Play evidence, \(name), \(day), \(startSec) seconds")
+    }
+}
+
 /// Writing an entry. The words are kept as a draft as they are typed (Draft saved shows only after the draft is on
 /// disk), so an interrupted entry comes back at its last durable edit. A draft is never an entry: it stays out of
 /// the diary, search and Ask until Save.
 struct DiaryComposer: View {
     let editing: DiaryEntry?
+    var prefill: String? = nil
     var onSaved: (Int64) -> Void = { _ in }
 
     @Environment(\.dismiss) private var dismiss
@@ -1080,6 +1186,7 @@ struct DiaryComposer: View {
         } else {
             includeAI = AppSettings.shared.diaryIncludesAI
         }
+        let pasted = prefill?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if let d = await engine.draft(key: key) {
             // An edit's draft older than the entry's last save is out of date.
             if let e = entry, d.updated_at < e.updated_at {
@@ -1092,9 +1199,12 @@ struct DiaryComposer: View {
                 restored = true
             }
         }
-        // The edits above are the loaded state, not new typing.
+        // Pasted words go after any recovered draft's (never in place of them).
+        if !pasted.isEmpty { text = text.isEmpty ? pasted : text + "\n\n" + pasted }
+        // The edits above are the loaded state, not new typing (pasted words are new: kept as a draft at once).
         try? await Task.sleep(for: .milliseconds(50))
         loaded = true
+        if !pasted.isEmpty { scheduleDraft() }
         if editsWords { bodyFocused = true }
     }
 
@@ -1550,11 +1660,14 @@ enum DiaryImport {
                 try? FileManager.default.removeItem(at: partial(wav))
                 return .failure(.conversion)
             }
-            let made = await engine.createNote(title: title, lang: AppSettings.shared.notesLanguage, audioPath: wav.path,
-                                               transcript: nil, durationSeconds: Int64((Double(frames) / 16_000).rounded()))
-            guard made > 0 else { try? FileManager.default.removeItem(at: wav); return .failure(.unreadable) }
+            // Saved with its day and who can read it in one write: no moment where it has access it was not given.
+            guard let made = await engine.createRecordingEntry(title: title, audioPath: wav.path,
+                                                               durationSeconds: Int64((Double(frames) / 16_000).rounded()),
+                                                               day: day, aiAccess: aiAccess) else {
+                try? FileManager.default.removeItem(at: wav)
+                return .failure(.unreadable)
+            }
             id = made
-            _ = await engine.updateEntry(id, ["entry_day": day, "ai_access": aiAccess])
         }
         discard(c)
         await engine.setSetting("import.sha.\(c.sha)", String(id))
@@ -1627,6 +1740,11 @@ struct ImportSheet: View {
     @State private var day = Date()
     @State private var includeAI = AppSettings.shared.diaryIncludesAI
     @State private var earlier: Int64?
+    @State private var anotherCopy = false
+    /// The recording's own date (its metadata), when it has one: the default day, and said so.
+    @State private var recordedOn: Date?
+    @State private var player: AVAudioPlayer?
+    @State private var playing = false
     @State private var saving = false
     @State private var failure: DiaryImport.Failure?
     @State private var finished = false
@@ -1640,12 +1758,13 @@ struct ImportSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                if let earlier {
+                if let earlier, !anotherCopy {
                     Section {
-                        Text("You imported this file before.").font(.subheadline.weight(.semibold))
-                        Button("Open the earlier entry") { finished = true; DiaryImport.discard(candidate); dismiss(); onOpen(earlier) }
+                        Text(candidate.isAudio ? "This recording is already in your diary." : "This file is already in your diary.")
+                            .font(.subheadline.weight(.semibold))
+                        Button("Open existing") { finished = true; DiaryImport.discard(candidate); dismiss(); onOpen(earlier) }
                             .frame(minHeight: 44)
-                        Text("Or import it again as a separate entry below.").font(.footnote).foregroundStyle(Theme.secondary)
+                        Button("Save another copy") { anotherCopy = true }.frame(minHeight: 44)
                     }
                     .listRowBackground(Theme.formRow)
                 }
@@ -1655,13 +1774,17 @@ struct ImportSheet: View {
                 }
                 .listRowBackground(Theme.formRow)
                 Section {
-                    DatePicker("Day", selection: $day, in: ...Date(), displayedComponents: .date)
-                    if let f = candidate.fileDate, AssistantFormat.ymd(f) != AssistantFormat.ymd(day), f <= Date() {
+                    DatePicker("Entry date", selection: $day, in: ...Date(), displayedComponents: .date)
+                    if let f = candidate.fileDate, recordedOn == nil, AssistantFormat.ymd(f) != AssistantFormat.ymd(day), f <= Date() {
                         Button("Use the file's date: \(f.formatted(date: .abbreviated, time: .omitted))") { day = f }
                             .frame(minHeight: 44)
                     }
                 } footer: {
-                    Text("The day this happened. Today unless you set it; you can change it later.")
+                    if let r = recordedOn, AssistantFormat.ymd(r) == AssistantFormat.ymd(day) {
+                        Text("From the recording: it was made on this day. You can change it now or later.")
+                    } else {
+                        Text("The day this happened. Today unless you set it; you can change it later.")
+                    }
                 }
                 .listRowBackground(Theme.formRow)
                 Section {
@@ -1669,12 +1792,13 @@ struct ImportSheet: View {
                         Text("Diary only").tag(false)
                         Text("Include in Ask & reflections").tag(true)
                     }
+                } header: {
+                    Text("Who can use this entry?")
                 } footer: {
                     Text(includeAI
                          ? (candidate.isAudio ? "It is written down on this phone, then Ask, notes and reflections can read it." :
                             "Ask and reflections can read this entry, on this phone only.")
-                         : (candidate.isAudio ? "It is written down on this phone so you can read and search it. No AI notes; Ask and reflections never read it." :
-                            "Only you can find this entry, by browsing and search. Ask and reflections never read it."))
+                         : "Diary only keeps this entry out of answers and reflections. You can still read and search it.")
                 }
                 .listRowBackground(Theme.formRow)
                 if let failure {
@@ -1685,36 +1809,61 @@ struct ImportSheet: View {
                 }
             }
             .themedForm()
-            .navigationTitle("Import")
+            .navigationTitle("Import entry")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { finished = true; DiaryImport.discard(candidate); dismiss() }.disabled(saving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    if saving { ProgressView() } else { Button("Import") { Task { await save() } } }
+                    if saving { ProgressView() } else { Button("Save entry") { Task { await save() } } }
                 }
             }
         }
         .interactiveDismissDisabled(saving)
-        .task { earlier = await DiaryImport.earlier(candidate) }
+        .task {
+            earlier = await DiaryImport.earlier(candidate)
+            // A recording's own creation date (Voice Memos keeps it) is reliable enough to start from; a file's
+            // modified date is not, so it is only offered.
+            if candidate.isAudio, let d = try? await AVURLAsset(url: candidate.copy).load(.creationDate),
+               let date = try? await d.load(.dateValue), date <= Date() {
+                recordedOn = date
+                day = date
+            }
+        }
         // Swiped away: the temporary copy goes too.
-        .onDisappear { if !finished && !saving { DiaryImport.discard(candidate) } }
+        .onDisappear {
+            player?.stop()
+            if !finished && !saving { DiaryImport.discard(candidate) }
+        }
     }
 
     @ViewBuilder private var preview: some View {
         switch candidate.kind {
         case .audio(let seconds):
-            Label(Duration.seconds(seconds).formatted(.time(pattern: seconds >= 3600 ? .hourMinuteSecond : .minuteSecond)),
-                  systemImage: "waveform")
-                .foregroundStyle(Theme.secondary)
+            HStack {
+                Label(Duration.seconds(seconds).formatted(.time(pattern: seconds >= 3600 ? .hourMinuteSecond : .minuteSecond)),
+                      systemImage: "waveform")
+                    .foregroundStyle(Theme.secondary)
+                Spacer()
+                Button(playing ? "Stop preview" : "Play preview") { togglePreview() }.frame(minHeight: 44)
+            }
         case .text(let text):
             Text(text.split(whereSeparator: \.isNewline).prefix(6).joined(separator: "\n"))
                 .font(.callout).foregroundStyle(Theme.secondary).lineLimit(6)
         }
     }
 
+    private func togglePreview() {
+        if playing { player?.stop(); playing = false; return }
+        try? AVAudioSession.sharedInstance().setCategory(.playback)
+        player = try? AVAudioPlayer(contentsOf: candidate.copy)
+        playing = player?.play() ?? false
+    }
+
     private func save() async {
+        player?.stop()
+        playing = false
         saving = true
         failure = nil
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1730,4 +1879,30 @@ struct ImportSheet: View {
             failure = f   // the copy is kept: Import tries again
         }
     }
+}
+
+
+/// Worth revisiting on Today: one bookmarked entry from before today, not put off with Later (a week) and not hidden
+/// with Don't resurface (for good; it stays in the diary and search). Choices are kept in the store's settings.
+enum Revisit {
+    static let laterDays = 7
+
+    static func pick(now: Date = Date()) async -> DiaryEntry? {
+        let e = CoreEngine.shared
+        let today = AssistantFormat.ymd(now)
+        guard let marked = await e.diaryEntries(bookmarked: true, limit: 50) else { return nil }
+        for r in marked where r.entry_day < today {
+            if await e.setting("revisit.hidden.\(r.id)") == "1" { continue }
+            if let until = await e.setting("revisit.later.\(r.id)").flatMap(Double.init), until > now.timeIntervalSince1970 { continue }
+            return r
+        }
+        return nil
+    }
+
+    static func later(_ id: Int64) async {
+        let until = Date().addingTimeInterval(TimeInterval(laterDays * 86_400)).timeIntervalSince1970
+        await CoreEngine.shared.setSetting("revisit.later.\(id)", String(until))
+    }
+
+    static func hide(_ id: Int64) async { await CoreEngine.shared.setSetting("revisit.hidden.\(id)", "1") }
 }
