@@ -1747,6 +1747,18 @@ char *sve_diary_days_json(sve_ctx *ctx, const char *from_day, const char *to_day
     } catch (...) { return nullptr; }
 }
 
+int sve_note_marks_set(sve_ctx *ctx, int64_t note_id, const char *secs_json) {
+    try {
+        if (!ctx || !secs_json) return -1;
+        sve::json v = sve::json::parse(secs_json, nullptr, false);
+        return ctx->store->set_marks(note_id, v) ? 0 : -1;
+    } catch (...) { return -1; }
+}
+
+char *sve_note_marks_json(sve_ctx *ctx, int64_t note_id) {
+    try { return ctx ? dump_or_null(ctx->store->marks(note_id)) : nullptr; } catch (...) { return nullptr; }
+}
+
 int sve_draft_put(sve_ctx *ctx, const char *key, const char *draft_json) {
     try { return ctx && key && ctx->store->draft_put(key, parse_obj(draft_json)) ? 0 : -1; } catch (...) { return -1; }
 }

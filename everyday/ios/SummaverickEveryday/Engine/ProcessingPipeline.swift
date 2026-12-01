@@ -750,6 +750,7 @@ final class ProcessingPipeline {
         let noteLang = AppSettings.shared.notesLanguage
         // The recording is always kept, even when the AI cannot run yet.
         let id = await engine.createNote(title: title, lang: noteLang, audioPath: audio.path, transcript: nil, durationSeconds: duration)
+        if id > 0 { await RecordingMarks.attach(audioPath: audio.path, noteID: id) }
         guard id > 0 else {
             // The marker stays on purpose (ruling B7): the next launch tries to save the recording as a note again.
             // The app retries by itself (the next launch saves it), so it is a cut-off, never "failed". Only this run's
@@ -3205,6 +3206,7 @@ final class ProcessingPipeline {
                                              transcript: nil, durationSeconds: duration)
             // Not saved: the marker stays on purpose, so the next launch tries again (ruling B7).
             guard id > 0 else { NSLog("[sve] unfinished recording %@: note not saved", name); continue }
+            await RecordingMarks.attach(audioPath: path, noteID: id)
             UnfinishedRecordings.remove(stored)
             noteTitles[id] = title
             memoriesMayBeDue = true
