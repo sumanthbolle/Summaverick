@@ -377,3 +377,36 @@ TEST(diary_vector_made_during_withdrawal_is_not_saved_or_found) {
     CHECK(s.embeddings("piece", "m").empty());
     CHECK(s.piece_refs({ref}).empty());
 }
+
+TEST(diary_talk_it_out_keeps_a_line_and_comes_back) {
+    Store s(":memory:");
+    int64_t tue = s.create_entry({{"title", "Talk it out"}, {"audio_path", "/r/talk.wav"}, {"duration_seconds", 95},
+                                  {"entry_day", "2026-12-01"}, {"ai_access", false}});
+    CHECK(tue > 0);
+    // Keep a line: the person's words and where they were said.
+    CHECK(s.update_entry(tue, {{"kept_line", "  I had something to say and didn't say it. "}, {"kept_sec", 41}}));
+    json e = s.diary_entry(tue);
+    CHECK_EQ(e["kept_line"].get<std::string>(), std::string("I had something to say and didn't say it."));
+    CHECK_EQ(e["kept_sec"].get<int64_t>(), (int64_t)41);
+    // Come back on Friday: due from Friday, not before.
+    CHECK(s.update_entry(tue, {{"come_back_on", "2026-12-04"}}));
+    CHECK(s.diary_list({{"come_back_due", "2026-12-03"}}).empty());
+    CHECK_EQ(s.diary_list({{"come_back_due", "2026-12-04"}}).size(), (size_t)1);
+    CHECK(!s.update_entry(tue, {{"come_back_on", "Friday"}}));
+    // Friday's answer is linked, and Tuesday stops asking.
+    int64_t ans = s.create_entry({{"body", "Said it in the standup."}, {"entry_day", "2026-12-04"}, {"follows", tue}});
+    CHECK(ans > 0);
+    CHECK(s.diary_list({{"come_back_due", "2026-12-04"}}).empty());
+    json a = s.diary_entry(ans);
+    CHECK_EQ(a["follows"].get<int64_t>(), tue);
+    CHECK_EQ(a["follows_day"].get<std::string>(), std::string("2026-12-01"));
+    CHECK_EQ(s.diary_entry(tue)["followups"].get<int64_t>(), (int64_t)1);
+    CHECK_EQ(s.diary_list({{"follows", tue}}).size(), (size_t)1);
+    // Letting the line go.
+    CHECK(s.update_entry(tue, {{"kept_line", nullptr}}));
+    CHECK(s.diary_entry(tue)["kept_line"].is_null());
+    CHECK(s.diary_entry(tue)["kept_sec"].is_null());
+    // The first entry deleted: the follow-up stays, its link reads as none.
+    CHECK(s.remove(tue));
+    CHECK(s.diary_entry(ans)["follows"].is_null());
+}

@@ -207,6 +207,20 @@ Later for a week, Don't resurface; settings `revisit.*`).
 Recordings keep AI access; their words and access are not edited from the diary. The app switcher shows
 `PrivacyCover` while the app is not active.
 
+### Talk it out
+
+Today's first action. The recorder opens as "What's on your mind?" with **Diary only** chosen before anything is said
+(changeable until Done), Type instead (the composer with the same choice; nothing said is kept), Discard (deletes the
+recording) and Done. The choice follows the recording's file from its first second (`TalkOptions`, by file name), so
+the note made at Stop, or by the next launch after a kill, is created with it in one write (`createRecordingEntry`),
+and live transcription of a Diary-only talk only transcribes (no section summaries or notes). After Done the screen
+says "Saved in your diary." only once the note exists, then offers two optional things: **Keep a line** (tap a sentence
+as heard, fix its words, or write one; `notes.kept_line`, `kept_sec`), shown on the timeline in quotes and played in the
+person's voice when tapped (`DiaryRoute.moment`, autoplay); and **Come back to this** (`notes.come_back_on`): from that
+day Today asks "Anything changed since Tuesday?" with Talk, Write, Open and Not now. An answer is linked (`notes.follows`;
+"Follows up Tuesday") and the question stops. The optional notification says only "A moment for your diary." A
+recording's transcript has Keep this line in its menu. No mood labels or interpretation are produced.
+
 ## 5. Second brain, knowledge graph and Ask
 
 **Memories** (`sve_memory.cpp`, `sve_consolidate.cpp`). Each section yields typed memories with a quote and source. Consolidation merges duplicates, marks superseded or conflicting ones, and scores importance. Low-confidence or health-related memories wait for the person: Keep, Corrected or Wrong (`MemoryReviewCard.swift`). Waiting points show on the map with a "?".

@@ -92,6 +92,8 @@ struct TodayView: View {
     @State private var importFailure: DiaryImport.Failure?
     /// One bookmarked entry worth reopening (Worth revisiting), or nil.
     @State private var revisit: DiaryEntry?
+    /// Entries the person asked to come back to by today ("Anything changed since …?"), oldest ask first.
+    @State private var comeBacks: [DiaryEntry] = []
     @AppStorage(SetupFlow.dayCardDismissedKey) private var dayCardDismissed = false
     @AppStorage("ai.unsupportedShown") private var unsupportedShown = false
 
@@ -143,10 +145,19 @@ struct TodayView: View {
                 switch route {
                 case .diary: DiaryView()
                 case .entry(let id): NoteDetailView(noteID: id)
+                case .moment(let id, let sec): NoteDetailView(noteID: id, startAt: sec, autoplay: true)
                 }
             }
             .sheet(item: $compose) { req in
-                DiaryComposer(editing: req.editing, prefill: req.prefill)
+                DiaryComposer(editing: req.editing, prefill: req.prefill, aiAccess: req.aiAccess, follows: req.follows,
+                              followsDay: req.followsDay)
+            }
+            // Type instead, from Talk it out (and Write on a follow-up): the composer with the same choices.
+            .onChange(of: router.writeRequest?.id) { _, _ in
+                guard let w = router.writeRequest else { return }
+                router.writeRequest = nil
+                router.tab = .today
+                compose = DiaryComposeRequest(editing: nil, aiAccess: w.aiAccess, follows: w.follows, followsDay: w.followsDay)
             }
             .fileImporter(isPresented: $picking, allowedContentTypes: DiaryImport.types, allowsMultipleSelection: false) { result in
                 if case .success(let urls) = result, let url = urls.first { prepareImport(url) }
@@ -250,6 +261,7 @@ struct TodayView: View {
     private var captureRow: some View {
         VStack(alignment: .leading, spacing: 10) {
             // Write and Import side by side, in the same places every visit; stacked at accessibility text sizes.
+            talkButton
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) { writeButton; importButton }
                 VStack(spacing: 10) { writeButton; importButton }
@@ -294,12 +306,22 @@ struct TodayView: View {
         }
     }
 
+    /// Talk it out: speak as in a voice note to yourself; Diary only unless chosen otherwise before speaking.
+    private var talkButton: some View {
+        Button { router.talkRequest = TalkRequest() } label: {
+            Label("Talk it out", systemImage: "waveform")
+                .font(.headline).lineLimit(1).frame(maxWidth: .infinity, minHeight: 50)
+        }
+        .buttonStyle(.pillProminent)
+        .accessibilityHint(Text("Say what's on your mind. Saved in your diary only."))
+    }
+
     private var writeButton: some View {
         Button { compose = DiaryComposeRequest(editing: nil) } label: {
             Label(newDraft == nil ? "Write" : "Continue writing", systemImage: "square.and.pencil")
                 .font(.headline).lineLimit(1).frame(maxWidth: .infinity, minHeight: 50)
         }
-        .buttonStyle(.pillProminent)
+        .buttonStyle(.pill)
     }
 
     /// Files (a Voice Memo saved there, an audio or text file), or the clipboard into a new entry.
@@ -334,6 +356,7 @@ struct TodayView: View {
                     }
                 }
             }
+            ForEach(comeBacks) { comeBackCard($0) }
             if diaryFailed {
                 HStack(spacing: 12) {
                     Label("I couldn't open your diary.", systemImage: "exclamationmark.triangle.fill")
@@ -371,7 +394,7 @@ struct TodayView: View {
     private func diaryCards(_ entries: [DiaryEntry], showsDay: Bool) -> some View {
         VStack(spacing: 0) {
             ForEach(entries) { e in
-                NavigationLink(value: DiaryRoute.entry(e.id)) {
+                NavigationLink(value: DiaryRoute.open(e)) {
                     HStack(spacing: 8) {
                         DiaryCard(entry: e, showsDay: showsDay)
                         Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Theme.secondary)
@@ -399,6 +422,45 @@ struct TodayView: View {
         if let older { earlierEntries = older }
         newDraft = await e.draft(key: "new")
         revisit = await Revisit.pick()
+        comeBacks = (await e.diaryEntries(limit: 3, comeBackDue: today) ?? []).reversed()
+    }
+
+    private func comeBackCard(_ r: DiaryEntry) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Anything changed since \(AssistantFormat.day(r.entry_day))?").font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            if let line = r.kept_line {
+                Text(verbatim: "“\(line)”").font(.body.italic()).lineLimit(3)
+            } else {
+                Text(r.heading).font(.body).foregroundStyle(Theme.secondary).lineLimit(2)
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { comeBackButtons(r) }
+                VStack(alignment: .leading, spacing: 8) { comeBackButtons(r) }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    @ViewBuilder private func comeBackButtons(_ r: DiaryEntry) -> some View {
+        Button("Talk") {
+            router.talkRequest = TalkRequest(aiAccess: r.allowsAI, follows: r.id, followsDay: r.entry_day)
+        }
+        .buttonStyle(.pillProminent).frame(minHeight: 44)
+        Button("Write") {
+            compose = DiaryComposeRequest(editing: nil, aiAccess: r.allowsAI, follows: r.id, followsDay: r.entry_day)
+        }
+        .buttonStyle(.pill).frame(minHeight: 44)
+        Button("Open") { path.append(DiaryRoute.open(r)) }.buttonStyle(.pill).frame(minHeight: 44)
+        Button("Not now") {
+            Task {
+                if await CoreEngine.shared.updateEntry(r.id, ["come_back_on": ""]) { ComeBack.cancel(noteID: r.id) }
+                await reloadDiary()
+            }
+        }
+        .buttonStyle(.pill).frame(minHeight: 44)
     }
 
     private func revisitCard(_ r: DiaryEntry) -> some View {
@@ -932,6 +994,14 @@ struct BeforeMeetingCard: View {
 enum DiaryRoute: Hashable {
     case diary
     case entry(Int64)
+    /// A kept line: the recording opens playing the moment it was said.
+    case moment(Int64, Int)
+
+    /// Where an entry's row goes: its kept line plays when it has one and its audio, else it opens.
+    static func open(_ e: DiaryEntry) -> DiaryRoute {
+        if let sec = e.kept_sec, e.hasAudio, !e.isWritten { return .moment(e.id, sec) }
+        return .entry(e.id)
+    }
 }
 
 /// What the composer is opened for: a new entry, or an edit of a written one.
@@ -939,6 +1009,11 @@ struct DiaryComposeRequest: Identifiable {
     let editing: DiaryEntry?
     /// Words to start a new entry with (Paste text).
     var prefill: String? = nil
+    /// Who can use it, already chosen (Type instead from Talk it out); nil: the person's default.
+    var aiAccess: Bool? = nil
+    /// The entry it answers ("Anything changed since Tuesday?") and that entry's day.
+    var follows: Int64? = nil
+    var followsDay: String? = nil
     var id: String { editing.map { "note.\($0.id)" } ?? "new" }
 }
 
@@ -966,7 +1041,21 @@ struct DiaryCard: View {
                         .accessibilityLabel(Text("Diary only"))
                 }
             }
-            Text(entry.heading).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
+            if let line = entry.kept_line {
+                // The line they kept, in their own words; the row plays it in their voice.
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if entry.kept_sec != nil && entry.hasAudio {
+                        Image(systemName: "play.circle").foregroundStyle(Theme.accent).accessibilityHidden(true)
+                    }
+                    Text(verbatim: "“\(line)”").font(.headline.italic()).lineLimit(3).multilineTextAlignment(.leading)
+                }
+            } else {
+                Text(entry.heading).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
+            }
+            if let d = entry.follows_day {
+                Label("Follows up \(AssistantFormat.day(d))", systemImage: "arrow.turn.down.right")
+                    .font(.caption).foregroundStyle(Theme.secondary)
+            }
             if let excerpt, !excerpt.isEmpty {
                 Text(excerpt).font(.subheadline).foregroundStyle(Theme.secondary).lineLimit(2)
                     .multilineTextAlignment(.leading)
@@ -1061,6 +1150,9 @@ struct SourceButton: View {
 struct DiaryComposer: View {
     let editing: DiaryEntry?
     var prefill: String? = nil
+    var aiAccess: Bool? = nil
+    var follows: Int64? = nil
+    var followsDay: String? = nil
     var onSaved: (Int64) -> Void = { _ in }
 
     @Environment(\.dismiss) private var dismiss
@@ -1101,7 +1193,8 @@ struct DiaryComposer: View {
                             .scrollContentBackground(.hidden)
                             .overlay(alignment: .topLeading) {
                                 if text.isEmpty {
-                                    Text("What happened today?").font(.body).foregroundStyle(Theme.secondary)
+                                    Text(followsDay.map { String(localized: "Anything changed since \(AssistantFormat.day($0))?") }
+                                         ?? String(localized: "What happened today?")).font(.body).foregroundStyle(Theme.secondary)
                                         .padding(.top, 8).padding(.leading, 5).allowsHitTesting(false)
                                         .accessibilityHidden(true)
                                 }
@@ -1188,7 +1281,7 @@ struct DiaryComposer: View {
             day = e.day
             includeAI = e.allowsAI
         } else {
-            includeAI = AppSettings.shared.diaryIncludesAI
+            includeAI = aiAccess ?? AppSettings.shared.diaryIncludesAI
         }
         let pasted = prefill?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if let d = await engine.draft(key: key) {
@@ -1242,7 +1335,8 @@ struct DiaryComposer: View {
             if e.isWritten { f["body"] = text; f["ai_access"] = includeAI }
             if await engine.updateEntry(e.id, f) { savedID = e.id }
         } else {
-            savedID = await engine.createEntry(title: title, body: text, day: ymd, aiAccess: includeAI, draftKey: key)
+            savedID = await engine.createEntry(title: title, body: text, day: ymd, aiAccess: includeAI, draftKey: key, follows: follows)
+            if let follows { ComeBack.cancel(noteID: follows) }
         }
         guard let id = savedID else {
             status = .saveFailed
@@ -1337,7 +1431,7 @@ struct DiaryView: View {
                 ForEach(groups, id: \.day) { g in
                     Section {
                         ForEach(g.entries) { e in
-                            NavigationLink(value: DiaryRoute.entry(e.id)) { DiaryCard(entry: e) }
+                            NavigationLink(value: DiaryRoute.open(e)) { DiaryCard(entry: e) }
                                 .swipeActions(edge: .leading) {
                                     Button { Task { await toggleBookmark(e) } } label: {
                                         Label(e.isBookmarked ? "Remove bookmark" : "Bookmark",

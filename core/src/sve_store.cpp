@@ -384,7 +384,13 @@ bool Store::add_missing_columns() {
                                      {"notes", "updated_at",
                                       "ALTER TABLE notes ADD COLUMN updated_at INTEGER; UPDATE notes SET updated_at=created_at"},
                                      {"notes", "bookmarked", "ALTER TABLE notes ADD COLUMN bookmarked INTEGER NOT NULL DEFAULT 0"},
-                                     {"notes", "ai_access", "ALTER TABLE notes ADD COLUMN ai_access INTEGER NOT NULL DEFAULT 1"}};
+                                     {"notes", "ai_access", "ALTER TABLE notes ADD COLUMN ai_access INTEGER NOT NULL DEFAULT 1"},
+                                     // Talk it out: the line the person kept (their own words) and where it was said;
+                                     // the day they chose to come back to it; the entry this one follows up.
+                                     {"notes", "kept_line", "ALTER TABLE notes ADD COLUMN kept_line TEXT"},
+                                     {"notes", "kept_sec", "ALTER TABLE notes ADD COLUMN kept_sec INTEGER"},
+                                     {"notes", "come_back_on", "ALTER TABLE notes ADD COLUMN come_back_on TEXT"},
+                                     {"notes", "follows", "ALTER TABLE notes ADD COLUMN follows INTEGER"}};
     auto missing = [&](const char *t, const char *c) {
         return query_rows((std::string("SELECT 1 FROM pragma_table_info('") + t + "') WHERE name=?").c_str(), {c}).empty();
     };
@@ -2194,6 +2200,11 @@ int64_t Store::create_entry(const json &e) {
                    audio.empty() ? json(nullptr) : json(audio), audio.empty() ? "text" : "recording",
                    day.empty() ? json(nullptr) : json(day), now, jget(e, "entry_tz"), now, ai ? 1 : 0}, &id);
     ok = ok && (!ai || !audio.empty() || put_diary_pieces(id, body));
+    // A follow-up ("Anything changed since Tuesday?"): linked, and the entry it answers no longer asks.
+    const json follows = jget(e, "follows");
+    if (ok && follows.is_number_integer())
+        ok = run("UPDATE notes SET follows=? WHERE id=? AND EXISTS (SELECT 1 FROM notes WHERE id=?)", {follows, id, follows}) &&
+             run("UPDATE notes SET come_back_on=NULL WHERE id=?", {follows});
     ok = ok && (key.empty() || run("DELETE FROM drafts WHERE key=?", {key}));
     if (!ok) { std::string m = err_; rollback(); err_ = m; return -1; }
     return commit() ? id : -1;
@@ -2229,6 +2240,19 @@ bool Store::update_entry(int64_t id, const json &f) {
     }
     if (f.contains("bookmarked") && !run("UPDATE notes SET bookmarked=? WHERE id=?", {bget(f, "bookmarked", false) ? 1 : 0, id}))
         return fail("");
+    if (f.contains("kept_line")) {
+        // The person's own line, or null to let it go; kept_sec where it was said (null for words with no time).
+        const std::string line = f["kept_line"].is_string() ? trimmed(f["kept_line"].get<std::string>()) : "";
+        const json sec = jget(f, "kept_sec");
+        if (!run("UPDATE notes SET kept_line=?, kept_sec=? WHERE id=?",
+                 {line.empty() ? json(nullptr) : json(line), line.empty() || !sec.is_number_integer() ? json(nullptr) : sec, id}))
+            return fail("");
+    }
+    if (f.contains("come_back_on")) {
+        const std::string d = sget(f, "come_back_on");
+        if (!d.empty() && !valid_day(d)) return fail("bad day");
+        if (!run("UPDATE notes SET come_back_on=? WHERE id=?", {d.empty() ? json(nullptr) : json(d), id})) return fail("");
+    }
     bool ai = was_ai;
     if (f.contains("ai_access")) {
         ai = bget(f, "ai_access", false);
@@ -2248,7 +2272,11 @@ static const std::string kEntryCols =
     std::string("n.id AS id, n.title AS title, n.lang AS lang, n.capture AS capture, ") + kEntryDay +
     " AS entry_day, n.entry_tz AS entry_tz, n.created_at AS created_at, COALESCE(n.updated_at,n.created_at) AS updated_at, "
     "n.duration_seconds AS duration_seconds, n.audio_path IS NOT NULL AS has_audio, n.bookmarked AS bookmarked, "
-    "n.ai_access AS ai_access, n.revision AS revision";
+    "n.ai_access AS ai_access, n.revision AS revision, n.kept_line AS kept_line, n.kept_sec AS kept_sec, "
+    "n.come_back_on AS come_back_on, "
+    "(SELECT f.id FROM notes f WHERE f.id=n.follows) AS follows, "
+    "(SELECT f.entry_day FROM notes f WHERE f.id=n.follows) AS follows_day, "
+    "(SELECT count(*) FROM notes c WHERE c.follows=n.id) AS followups";
 
 json Store::diary_entry(int64_t id) {
     json r = query_rows(("SELECT " + kEntryCols + ", n.transcript AS body FROM notes n WHERE n.id=?").c_str(), {id});
@@ -2272,6 +2300,14 @@ json Store::diary_list(const json &f) {
         binds.push_back(d);
     }
     if (bget(f, "bookmarked", false)) sql += " AND n.bookmarked=1";
+    // Entries the person asked to come back to by this day; the follow-ups of one entry.
+    const std::string due = sget(f, "come_back_due");
+    if (!due.empty()) {
+        if (!valid_day(due)) { err_ = "bad day"; return json::array(); }
+        sql += " AND n.come_back_on IS NOT NULL AND n.come_back_on<=?";
+        binds.push_back(due);
+    }
+    if (jget(f, "follows").is_number_integer()) { sql += " AND n.follows=?"; binds.push_back(jget(f, "follows")); }
     // A page after another: entries strictly older than the last row shown (the list's own order).
     const json after = jget(f, "after");
     if (after.is_object()) {

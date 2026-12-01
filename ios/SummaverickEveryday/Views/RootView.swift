@@ -15,6 +15,10 @@ final class Router {
     var openNote: (id: Int64, startSec: Int?)?
     /// The next openNote starts playing at its second (a source's Play); taken by the note sheet.
     var autoplay = false
+    /// Talk it out asked for (from Today, or a follow-up: the entry it answers). RootView starts the recorder for it.
+    var talkRequest: TalkRequest?
+    /// Type instead, from Talk it out: Today opens the composer with this access (and follow-up) and clears it.
+    var writeRequest: TalkRequest?
     /// Text to put into the Ask box when the Ask tab opens.
     var askDraft: String?
     /// A question to ask as soon as Ask shows it (the Ask Summaverick shortcut). AskView takes and clears it.
@@ -96,6 +100,8 @@ struct RootView: View {
     /// The app's resolved scheme (Appearance, or the phone's under System), handed to the setup cover.
     @Environment(\.colorScheme) private var colorScheme
     @State private var showRecorder = false
+    /// The recorder opens as Talk it out (with these choices) rather than for notes.
+    @State private var recorderTalk: TalkRequest?
     @State private var showConsent = false
     /// The tab bar hides while a keyboard is up, so screens below it keep normal keyboard avoidance.
     @State private var keyboardUp = false
@@ -133,7 +139,7 @@ struct RootView: View {
                         .environment(settings)
                 }
             }
-            if !keyboardUp { RootTabBar(selection: $router.tab, spotlight: touring ? tourTip : nil) { startRecordingFlow() } }
+            if !keyboardUp { RootTabBar(selection: $router.tab, spotlight: touring ? tourTip : nil) { recorderTalk = nil; startRecordingFlow() } }
         }
         .task { await setup.decide(settings: settings) }
         .onChange(of: setup.progress) { _, p in
@@ -153,7 +159,15 @@ struct RootView: View {
             }
             .environment(settings)
         }
-        .fullScreenCover(isPresented: $showRecorder) { RecordView().environment(settings) }
+        .fullScreenCover(isPresented: $showRecorder, onDismiss: { recorderTalk = nil }) {
+            RecordView(talk: recorderTalk).environment(settings).environment(router)
+        }
+        .onChange(of: router.talkRequest?.id) { _, _ in
+            guard let t = router.talkRequest else { return }
+            router.talkRequest = nil
+            recorderTalk = t
+            startRecordingFlow()
+        }
         .alert("Before you record", isPresented: $showConsent) {
             Button("I understand") { settings.consentAcknowledged = true; showRecorder = true }
             Button("Cancel", role: .cancel) {}
@@ -317,4 +331,15 @@ private struct RootTabBar: View {
                 .accessibilityLabel(Text("Record"))
             }
     }
+}
+
+
+/// Talk it out from Today or from a follow-up card.
+struct TalkRequest: Identifiable, Equatable {
+    let id = UUID()
+    /// Who can use it, chosen before anything is said (changeable until Done).
+    var aiAccess = false
+    /// The entry it answers ("Anything changed since Tuesday?"), and that entry's day for the question.
+    var follows: Int64? = nil
+    var followsDay: String? = nil
 }
