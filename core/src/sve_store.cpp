@@ -6,6 +6,7 @@
 #include <ctime>
 #include <cstring>
 #include <map>
+#include <set>
 
 namespace sve {
 
@@ -1853,7 +1854,8 @@ bool Store::set_embedding(const std::string &kind, int64_t ref, const std::vecto
     // Only for a piece or memory that still exists with the text that was embedded (it may be deleted, edited or
     // written again under the same rowid while its vector is made).
     const std::string sql = std::string("INSERT OR REPLACE INTO embeddings(kind,ref,vec,model) SELECT ?,?,?,? WHERE EXISTS (") +
-                            (kind == "piece" ? "SELECT 1 FROM transcript_pieces WHERE rowid=? AND text=?"
+                            (kind == "piece" ? "SELECT 1 FROM transcript_pieces p JOIN notes n ON n.id=p.note_id WHERE p.rowid=? AND p.text=? "
+                                                 "AND n.ai_access=1"   // made diary only while the vector was made: not saved
                                                : "SELECT 1 FROM memories WHERE id=? AND text=?") + ")";
     sqlite3_stmt *st = nullptr;
     if (sqlite3_prepare_v2(db_, sql.c_str(), -1, &st, nullptr) != SQLITE_OK) { err_ = sqlite3_errmsg(db_); return false; }
@@ -1875,8 +1877,8 @@ std::vector<std::pair<int64_t, std::vector<float>>> Store::embeddings(const std:
     const char *sql = kind == "memory"
         ? "SELECT e.ref, e.vec FROM embeddings e JOIN memories m ON m.id=e.ref WHERE e.kind='memory' AND e.model=? AND "
           "m.review<>'wrong' AND m.origin<>'medicine' AND m.superseded_by IS NULL AND m.queue=0 ORDER BY e.ref"
-        : "SELECT e.ref, e.vec FROM embeddings e JOIN transcript_pieces p ON p.rowid=e.ref WHERE e.kind='piece' AND e.model=? "
-          "ORDER BY e.ref";
+        : "SELECT e.ref, e.vec FROM embeddings e JOIN transcript_pieces p ON p.rowid=e.ref JOIN notes n ON n.id=p.note_id "
+          "WHERE e.kind='piece' AND e.model=? AND n.ai_access=1 ORDER BY e.ref";
     if (kind != "piece" && kind != "memory") return out;
     sqlite3_stmt *st = nullptr;
     if (sqlite3_prepare_v2(db_, sql, -1, &st, nullptr) != SQLITE_OK) { err_ = sqlite3_errmsg(db_); return out; }
@@ -1928,7 +1930,9 @@ json Store::search_piece_refs(const std::string &q, int limit) {
 json Store::piece_refs(const std::vector<int64_t> &refs) {
     json out = json::array();
     for (int64_t r : refs) {
-        json row = query_rows("SELECT rowid AS ref, note_id, start_sec FROM transcript_pieces WHERE rowid=?", {r});
+        // Resolved against the note's access now, not when the vector was made.
+        json row = query_rows("SELECT p.rowid AS ref, p.note_id AS note_id, p.start_sec AS start_sec FROM transcript_pieces p "
+                              "JOIN notes n ON n.id=p.note_id WHERE p.rowid=? AND n.ai_access=1", {r});
         if (!row.empty()) out.push_back(row[0]);
     }
     return out;
@@ -2132,17 +2136,34 @@ bool Store::drop_derived(int64_t note_id) {
 }
 
 bool Store::put_diary_pieces(int64_t note_id, const std::string &body) {
+    const json old = query_rows("SELECT start_sec, text FROM transcript_pieces WHERE note_id=? ORDER BY idx", {note_id});
     if (!run("DELETE FROM embeddings WHERE kind='piece' AND ref IN (SELECT rowid FROM transcript_pieces WHERE note_id=?)",
              {note_id}) ||
         !run("DELETE FROM transcript_pieces WHERE note_id=?", {note_id}))
         return false;
-    // A written passage's start_sec is its index: there is no audio time, and a citation then opens that passage.
+    // A written passage's start_sec is its stable id (there is no audio time): a passage whose words are unchanged
+    // keeps its id wherever it moves, a new or changed one gets the next unused id, so a citation never points at
+    // other words after an edit. The highest id ever given is kept, so a deleted passage's id is never reused.
+    std::map<std::string, std::vector<int64_t>> kept;
+    for (const auto &r : old) kept[r["text"].get<std::string>()].push_back(r["start_sec"].get<int64_t>());
+    const std::string key = "passage.next." + std::to_string(note_id);
+    int64_t next = 0;
+    if (auto v = setting_get(key)) next = std::max<int64_t>(next, std::atoll(v->c_str()));
+    for (const auto &r : old) next = std::max<int64_t>(next, r["start_sec"].get<int64_t>() + 1);
+    std::set<int64_t> used;   // entries from before ids gave every passage 0: each id is given once
     int idx = 0;
     for (const auto &p : diary_pieces(body)) {
-        if (!run("INSERT INTO transcript_pieces(note_id,idx,start_sec,text) VALUES(?,?,?,?)", {note_id, idx, idx, p["text"]}))
+        const std::string t = p["text"].get<std::string>();
+        int64_t id = -1;
+        auto it = kept.find(t);
+        if (it != kept.end() && !it->second.empty()) { id = it->second.front(); it->second.erase(it->second.begin()); }
+        if (id < 0 || used.count(id)) id = next++;
+        used.insert(id);
+        if (!run("INSERT INTO transcript_pieces(note_id,idx,start_sec,text) VALUES(?,?,?,?)", {note_id, idx, id, t}))
             return false;
         ++idx;
     }
+    if (!setting_set(key, std::to_string(next))) return false;
     return true;
 }
 

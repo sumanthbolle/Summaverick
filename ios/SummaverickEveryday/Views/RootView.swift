@@ -13,6 +13,8 @@ final class Router {
     var tab: Tab = .today
     /// Set to open a recording as RootView's sheet, from any tab; NoteDetailView starts at startSec.
     var openNote: (id: Int64, startSec: Int?)?
+    /// The next openNote starts playing at its second (a source's Play); taken by the note sheet.
+    var autoplay = false
     /// Text to put into the Ask box when the Ask tab opens.
     var askDraft: String?
     /// A question to ask as soon as Ask shows it (the Ask Summaverick shortcut). AskView takes and clears it.
@@ -39,6 +41,11 @@ final class Router {
         askAbout = (about, label)
         askDraft = ""
         tab = .ask
+    }
+
+    func takeAutoplay() -> Bool {
+        defer { autoplay = false }
+        return autoplay
     }
 
     func handle(_ route: ReminderRoute) {
@@ -139,7 +146,7 @@ struct RootView: View {
         .sheet(isPresented: $router.showSettings, onDismiss: handlePendingRoute) { SettingsView().environment(settings) }
         .sheet(item: noteLink, onDismiss: handlePendingRoute) { link in
             NavigationStack {
-                NoteDetailView(noteID: link.noteID, startAt: link.startSec)
+                NoteDetailView(noteID: link.noteID, startAt: link.startSec, autoplay: router.takeAutoplay())
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) { Button("Done") { router.openNote = nil } }
                     }

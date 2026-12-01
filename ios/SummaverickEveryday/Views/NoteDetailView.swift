@@ -12,13 +12,16 @@ struct NoteDetailView: View {
     let noteID: Int64
     /// The second to open at (a source link, a reminder). nil = the start.
     let startAt: Int?
+    /// Opened from a source's Play: playback starts at startAt at once.
+    var autoplay = false
     @State private var kind: Kind?
 
     enum Kind { case written, recording, missing }
 
-    init(noteID: Int64, startAt: Int? = nil) {
+    init(noteID: Int64, startAt: Int? = nil, autoplay: Bool = false) {
         self.noteID = noteID
         self.startAt = startAt
+        self.autoplay = autoplay
     }
 
     var body: some View {
@@ -26,7 +29,7 @@ struct NoteDetailView: View {
             switch kind {
             case nil: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             case .written: DiaryEntryView(noteID: noteID, startAt: startAt)
-            case .recording: RecordingDetailView(noteID: noteID, startAt: startAt)
+            case .recording: RecordingDetailView(noteID: noteID, startAt: startAt, autoplay: autoplay)
             case .missing: ContentUnavailableView("This came from a deleted recording.", systemImage: "trash.slash")
             }
         }
@@ -47,6 +50,8 @@ struct DiaryEntryView: View {
     @State private var entry: DiaryEntry?
     /// The cited passage's words, once its passages are read.
     @State private var cited: String?
+    /// A citation whose passage is no longer in the entry (its words were edited or deleted).
+    @State private var sourceChanged = false
     @State private var models = ModelManager.shared
     @State private var loaded = false
     @State private var compose: DiaryComposeRequest?
@@ -145,6 +150,11 @@ struct DiaryEntryView: View {
                     }
                 }
                 .accessibilityElement(children: .combine)
+                if sourceChanged {
+                    Label("Source changed. The cited words are no longer in this entry; ask again for a current answer.",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote).foregroundStyle(Theme.warning)
+                }
                 Text("My words").font(.caption.weight(.semibold)).foregroundStyle(Theme.secondary)
                     .accessibilityAddTraits(.isHeader)
                 paragraphs(e.body ?? "")
@@ -207,8 +217,10 @@ struct DiaryEntryView: View {
     private func load() async {
         entry = await CoreEngine.shared.diaryEntry(noteID)
         if let startAt {
+            // The passage with that id, or none: never other words shown as the evidence.
             let ps = await CoreEngine.shared.pieces(noteID)
-            cited = (ps.first { $0.startSec == startAt } ?? ps.first)?.text
+            cited = ps.first { $0.startSec == startAt }?.text
+            sourceChanged = cited == nil
         }
         loaded = true
     }
@@ -241,6 +253,9 @@ struct RecordingDetailView: View {
     let noteID: Int64
     /// The second to open at (a source link, a reminder). nil = the start.
     let startAt: Int?
+    /// A source's Play: playback starts at startAt as soon as the recording is loaded (once).
+    let autoplay: Bool
+    @State private var autoplayed = false
 
     @State private var note: Note?
     /// Its diary row: day, bookmark, who can read it.
@@ -317,7 +332,8 @@ struct RecordingDetailView: View {
         }
     }
 
-    init(noteID: Int64, startAt: Int? = nil) {
+    init(noteID: Int64, startAt: Int? = nil, autoplay: Bool = false) {
+        self.autoplay = autoplay
         self.noteID = noteID
         self.startAt = startAt
         _tab = State(initialValue: startAt == nil ? .summary : .transcript)
@@ -1014,6 +1030,11 @@ struct RecordingDetailView: View {
         }
         entry = await CoreEngine.shared.diaryEntry(noteID)
         marks = await CoreEngine.shared.marks(noteID)
+        if autoplay, !autoplayed, let sec = startAt, let p = AudioRecorder.existingAudioPath(n?.audio_path) {
+            autoplayed = true
+            pieces = ps
+            playChapter(p, sec)
+        }
         // A diary-only recording has no AI notes: it opens on its words.
         if let entry, !entry.allowsAI, startAt == nil, note == nil { tab = .transcript }
         note = n

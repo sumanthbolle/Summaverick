@@ -193,8 +193,13 @@ before. Import on Today is a menu: From Files, or Paste text (a new entry with t
 
 Publishing re-checks permission: the store refuses the model's summary, notes and questions, sections, section parts,
 cards, relations, insights, memory sources, topic links and a decision map for a note that is diary only, so a job
-that was running when access was withdrawn publishes nothing. Written passages carry their index as `start_sec`, so a
-citation opens that passage highlighted. `SourceButton` is the one citation control (day, title, Play m:ss or Read
+that was running when access was withdrawn publishes nothing. A written passage's `start_sec` is its stable id: unchanged
+words keep their id wherever they move, new or changed words get the next unused id (`passage.next.<id>`), so a
+citation opens the same words highlighted, or says "Source changed" when they are gone. Embeddings are saved only
+for a note with AI access when the vector is written, and meaning search resolves passages against current access
+(`embeddings`, `piece_refs`). Audio import treats a failed read as an error, not the end: a partial file is removed
+and nothing is saved; a WAV whose header promises more audio than the file holds is refused. A source's Play opens
+the recording already playing from the cited second. `SourceButton` is the one citation control (day, title, Play m:ss or Read
 passage, deleted entries disabled). Mark moment (recorder) saves seconds at once by the recording's file name and
 moves them to `note_marks` when the note exists; the recording shows them as Marked moments. Today: Write and Import
 side by side (stacked at large text), a first-visit card, Today's entries, and one Worth revisiting bookmark (Open,
