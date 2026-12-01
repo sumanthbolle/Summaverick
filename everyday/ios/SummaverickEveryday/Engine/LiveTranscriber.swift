@@ -574,6 +574,8 @@ final class LiveTranscriber {
                         self.refresh(s)
                     },
                     afterPiece: { p in
+                        // Diary only (Talk it out): transcription only, no section summaries or notes.
+                        if TalkOptions.isDiaryOnly(audioPath: s.audioPath) { return nil }
                         var next = p
                         if let sections = try await self.writeSections(s, p) { next.sections = sections }
                         next = await self.writeLiveParts(s, next)

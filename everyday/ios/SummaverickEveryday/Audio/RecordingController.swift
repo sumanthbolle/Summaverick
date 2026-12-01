@@ -443,3 +443,51 @@ enum RecordingMarks {
 
     static func discard(audioPath: String) { UserDefaults.standard.removeObject(forKey: key(audioPath)) }
 }
+
+
+/// Talk it out: a recording started from "Talk it out" carries its choices by file name from its first second (who
+/// can use it, what it answers), so the note made at Stop, or by the next launch after a kill, has them from its
+/// first write. Diary only also keeps live transcription to transcription (no section summaries or notes).
+enum TalkOptions {
+    struct Options: Codable, Equatable {
+        var aiAccess: Bool
+        /// The entry this talk answers ("Anything changed since Tuesday?").
+        var follows: Int64?
+    }
+
+    private static func key(_ audioPath: String) -> String {
+        "talk." + ((audioPath as NSString).lastPathComponent as NSString).deletingPathExtension
+    }
+
+    static func set(_ o: Options, audioPath: String) {
+        if let d = try? JSONEncoder().encode(o) { UserDefaults.standard.set(d, forKey: key(audioPath)) }
+    }
+
+    static func get(audioPath: String) -> Options? {
+        UserDefaults.standard.data(forKey: key(audioPath)).flatMap { try? JSONDecoder().decode(Options.self, from: $0) }
+    }
+
+    static func isDiaryOnly(audioPath: String) -> Bool { get(audioPath: audioPath)?.aiAccess == false }
+
+    static func clear(audioPath: String) { UserDefaults.standard.removeObject(forKey: key(audioPath)) }
+
+    /// The note a talk became (Stop or the next launch): the talk screen waits for it before saying Saved.
+    @MainActor static var created: [String: Int64] = [:]
+    @MainActor static func note(audioPath: String) -> Int64? { created[key(audioPath)] }
+
+    /// Creates the note for a recording: as a Talk it out entry with its choices in one write when it is one, else as
+    /// before. Returns the id (or <= 0).
+    static func createNote(title: String, audioPath: String, durationSeconds: Int64) async -> Int64 {
+        let engine = CoreEngine.shared
+        guard let o = get(audioPath: audioPath) else {
+            return await engine.createNote(title: title, lang: AppSettings.shared.notesLanguage, audioPath: audioPath,
+                                           transcript: nil, durationSeconds: durationSeconds)
+        }
+        guard let id = await engine.createRecordingEntry(title: String(localized: "Talk it out"), audioPath: audioPath,
+                                                         durationSeconds: durationSeconds, day: AssistantFormat.ymd(Date()),
+                                                         aiAccess: o.aiAccess, follows: o.follows) else { return -1 }
+        clear(audioPath: audioPath)
+        await MainActor.run { created[key(audioPath)] = id }
+        return id
+    }
+}

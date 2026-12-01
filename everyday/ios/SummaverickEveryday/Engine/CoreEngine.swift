@@ -77,6 +77,15 @@ struct DiaryEntry: Identifiable, Hashable, Decodable {
     let body: String?
     /// A short excerpt (sve_diary_list_json), or nil for a single entry.
     let preview: String?
+    /// Talk it out: the line the person kept, in their own words, and where in the recording it was said.
+    var kept_line: String? = nil
+    var kept_sec: Int? = nil
+    /// The day they chose to come back to it ("Come back to this"); nil once answered or put off.
+    var come_back_on: String? = nil
+    /// The entry this one follows up, and its day; how many follow-ups this one has.
+    var follows: Int64? = nil
+    var follows_day: String? = nil
+    var followups: Int? = nil
 
     var isWritten: Bool { capture == "text" }
     var hasAudio: Bool { has_audio != 0 }
@@ -554,10 +563,12 @@ actor CoreEngine {
     }
 
     /// A written entry; nil when it could not be saved (empty, or the store failed). The draft goes in the same write.
-    nonisolated func createEntry(title: String, body: String, day: String, aiAccess: Bool, draftKey: String?) async -> Int64? {
+    nonisolated func createEntry(title: String, body: String, day: String, aiAccess: Bool, draftKey: String?,
+                                 follows: Int64? = nil) async -> Int64? {
         var e: [String: Any] = ["title": title, "body": body, "entry_day": day, "ai_access": aiAccess,
                                 "entry_tz": TimeZone.current.identifier, "lang": await AppSettings.shared.notesLanguage]
         if let draftKey { e["draft_key"] = draftKey }
+        if let follows { e["follows"] = follows }
         let json = jsonString(e)
         let id = await store { sve_diary_create($0, json) }
         return id > 0 ? id : nil
@@ -565,10 +576,11 @@ actor CoreEngine {
 
     /// An imported recording, saved with its day and who can read it in one write (nil: not saved).
     nonisolated func createRecordingEntry(title: String, audioPath: String, durationSeconds: Int64, day: String,
-                                          aiAccess: Bool) async -> Int64? {
-        let e: [String: Any] = ["title": title, "audio_path": audioPath, "duration_seconds": durationSeconds, "entry_day": day,
+                                          aiAccess: Bool, follows: Int64? = nil) async -> Int64? {
+        var e: [String: Any] = ["title": title, "audio_path": audioPath, "duration_seconds": durationSeconds, "entry_day": day,
                                 "ai_access": aiAccess, "entry_tz": TimeZone.current.identifier,
                                 "lang": await AppSettings.shared.notesLanguage]
+        if let follows { e["follows"] = follows }
         let json = jsonString(e)
         let id = await store { sve_diary_create($0, json) }
         return id > 0 ? id : nil
@@ -605,8 +617,11 @@ actor CoreEngine {
     /// One page, newest day first (after: the last entry of the page before). nil when the read failed (an empty
     /// diary is []).
     nonisolated func diaryEntries(query: String = "", day: String? = nil, from: String? = nil, to: String? = nil,
-                                  bookmarked: Bool = false, limit: Int = 200, after: DiaryEntry? = nil) async -> [DiaryEntry]? {
+                                  bookmarked: Bool = false, limit: Int = 200, after: DiaryEntry? = nil,
+                                  comeBackDue: String? = nil, follows: Int64? = nil) async -> [DiaryEntry]? {
         var f: [String: Any] = ["query": query, "bookmarked": bookmarked, "limit": limit]
+        if let comeBackDue { f["come_back_due"] = comeBackDue }
+        if let follows { f["follows"] = follows }
         if let after { f["after"] = ["entry_day": after.entry_day, "created_at": after.created_at, "id": after.id] }
         if let day { f["day"] = day }
         if let from { f["from_day"] = from }

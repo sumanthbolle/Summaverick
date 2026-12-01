@@ -262,6 +262,9 @@ struct RecordingDetailView: View {
     @State private var entry: DiaryEntry?
     /// Moments marked while recording (seconds).
     @State private var marks: [Int] = []
+    /// Keep this line, being edited before it is kept.
+    @State private var keeping: KeepLine?
+    struct KeepLine: Identifiable { let id = UUID(); var text: String; let sec: Int }
     @State private var confirmAIOff = false
     @State private var pickingDay = false
     @State private var day = Date()
@@ -344,7 +347,7 @@ struct RecordingDetailView: View {
     /// A regenerate of this note is running: its progress and Stop show under the text.
     private var isRegeneratingHere: Bool { isThisNoteBusy && pipeline.regenerating?.noteID == noteID }
     private var presenting: Bool {
-        confirmDelete || fixing != nil || shareItem != nil || errorMessage != nil || confirmAIOff || pickingDay
+        confirmDelete || fixing != nil || shareItem != nil || errorMessage != nil || confirmAIOff || pickingDay || keeping != nil
     }
 
     var body: some View {
@@ -459,6 +462,25 @@ struct RecordingDetailView: View {
                             Spacer(minLength: 0)
                             Button("Include") { Task { await setAI(true) } }
                                 .buttonStyle(.pill).font(.footnote.weight(.semibold)).frame(minHeight: 44)
+                        }
+                    }
+                    if let e = entry, let line = e.kept_line {
+                        Button { if let sec = e.kept_sec { playMoment(noteID, sec) } } label: {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Image(systemName: e.kept_sec != nil && hasAudio ? "play.circle.fill" : "quote.opening")
+                                    .accessibilityHidden(true)
+                                Text(verbatim: "“\(line)”").font(.body.italic()).multilineTextAlignment(.leading)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text("Your line: \(line)"))
+                        .accessibilityHint(hasAudio ? Text("Plays the moment you said it") : Text(verbatim: ""))
+                    }
+                    if let e = entry, let f = e.follows, let d = e.follows_day {
+                        Button { openMoment = NoteMoment(noteID: f, startSec: nil) } label: {
+                            Label("Follows up \(AssistantFormat.day(d))", systemImage: "arrow.turn.down.right")
+                                .font(.footnote).frame(minHeight: 44)
                         }
                     }
                     if !marks.isEmpty {
@@ -581,6 +603,11 @@ struct RecordingDetailView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Its AI notes, memories, cards and map are removed, and Ask stops reading it now. The recording and its words stay, to play and search.")
+        }
+        .sheet(item: $keeping) { k in
+            KeepLineSheet(initial: k.text) { text in
+                Task { await updateEntry(["kept_line": text, "kept_sec": k.sec]) }
+            }
         }
         .sheet(isPresented: $pickingDay) {
             NavigationStack {
@@ -823,8 +850,10 @@ struct RecordingDetailView: View {
         .contentShape(RoundedRectangle(cornerRadius: 8))
         .contextMenu {
             Button { fixing = FixTarget(text: p.text) } label: { Label("Fix a word", systemImage: "character.cursor.ibeam") }
+            Button { keeping = KeepLine(text: p.text, sec: p.startSec) } label: { Label("Keep this line", systemImage: "quote.opening") }
         }
         .accessibilityAction(named: Text("Fix a word")) { fixing = FixTarget(text: p.text) }
+        .accessibilityAction(named: Text("Keep this line")) { keeping = KeepLine(text: p.text, sec: p.startSec) }
     }
 
     /// Saves the word for the next recordings and, when the person tapped the word that was wrong, corrects it in
@@ -1407,5 +1436,35 @@ struct NoteFlowView: View {
         next = ReminderOccurrence.upcoming(rs, now: now, calendar: .current, days: 14).first { $0.date > now }
             .map { (text: $0.reminder.text, date: $0.date) }
         loaded = true
+    }
+}
+
+
+/// Keep this line: the sentence as heard, editable (a word heard wrong is fixed here), kept as the entry's line.
+struct KeepLineSheet: View {
+    let initial: String
+    let onKeep: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Your line", text: $text, axis: .vertical)
+                Text("This line shows on your diary. Tapping it plays the moment you said it.")
+                    .font(.footnote).foregroundStyle(Theme.secondary)
+            }
+            .themedForm()
+            .navigationTitle("Keep a line").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Keep") { onKeep(text); dismiss() }
+                        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+        .presentationDetents([.medium])
+        .onAppear { text = initial }
     }
 }
