@@ -63,8 +63,52 @@ struct RecordView: View {
         .interactiveDismissDisabled()
     }
 
+    /// Talk it out has its question and choice above: a smaller circle leaves room for the words.
+    private var pulseSize: CGFloat {
+        if talk != nil { return live.lines.isEmpty ? 180 : 110 }
+        return live.lines.isEmpty ? 320 : 220
+    }
+
+    /// Mark moment, its confirmation, and Stop (Done for Talk it out): always on screen.
+    private var controls: some View {
+        VStack(spacing: 12) {
+            if controller.isRecording {
+                Button { markMoment() } label: {
+                    Label("Mark moment", systemImage: "bookmark")
+                        .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.pill)
+                .padding(.horizontal, 24)
+                .accessibilityHint(Text("Saves this point in the recording to play later"))
+            }
+            if let m = lastMark {
+                HStack(spacing: 12) {
+                    Text("Moment marked · \(timeString(TimeInterval(m)))").font(.footnote.weight(.semibold))
+                    Button("Undo") { undoMark(m) }.font(.footnote.weight(.semibold)).frame(minHeight: 44)
+                }
+                .padding(.horizontal, 16)
+                .background(Theme.chip, in: Capsule())
+                .transition(.opacity)
+                .accessibilityElement(children: .contain)
+            }
+
+            Button { stopAndProcess() } label: {
+                Label(talk == nil ? "Stop and write my notes" : "Done", systemImage: talk == nil ? "stop.fill" : "checkmark")
+                    .font(.title3.weight(.semibold))
+                    .frame(maxWidth: .infinity).padding(.vertical, 16)
+            }
+            .buttonStyle(.pillProminent)
+            .buttonBorderShape(.capsule)
+            .disabled(!controller.isRecording)
+            .padding(.horizontal, 24)
+            .padding(.bottom, 12)
+        }
+        .padding(.top, 8)
+        .background(Theme.background)
+    }
+
     private var recorder: some View {
-        VStack(spacing: 28) {
+        VStack(spacing: talk == nil ? 28 : 18) {
             HStack {
                 if talk != nil {
                     Button("Discard", role: .destructive) { confirmDiscard = true }
@@ -105,7 +149,7 @@ struct RecordView: View {
             Spacer()
 
             RecordingPulseView(level: controller.recorder.level, active: controller.isRecording)
-                .frame(width: live.lines.isEmpty ? 320 : 220, height: live.lines.isEmpty ? 320 : 220)
+                .frame(width: pulseSize, height: pulseSize)
                 .animation(.easeInOut, value: live.lines.isEmpty)
 
             // 0 until this recording runs (the shared recorder keeps the last one's time after Stop).
@@ -126,38 +170,11 @@ struct RecordView: View {
 
             Spacer()
 
-            if controller.isRecording {
-                Button { markMoment() } label: {
-                    Label("Mark moment", systemImage: "bookmark")
-                        .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .buttonStyle(.pill)
-                .padding(.horizontal, 24)
-                .accessibilityHint(Text("Saves this point in the recording to play later"))
-            }
-            if let m = lastMark {
-                HStack(spacing: 12) {
-                    Text("Moment marked · \(timeString(TimeInterval(m)))").font(.footnote.weight(.semibold))
-                    Button("Undo") { undoMark(m) }.font(.footnote.weight(.semibold)).frame(minHeight: 44)
-                }
-                .padding(.horizontal, 16)
-                .background(Theme.chip, in: Capsule())
-                .transition(.opacity)
-                .accessibilityElement(children: .contain)
-            }
-
-            Button { stopAndProcess() } label: {
-                Label(talk == nil ? "Stop and write my notes" : "Done", systemImage: talk == nil ? "stop.fill" : "checkmark")
-                    .font(.title3.weight(.semibold))
-                    .frame(maxWidth: .infinity).padding(.vertical, 16)
-            }
-            .buttonStyle(.pillProminent)
-            .buttonBorderShape(.capsule)
-            .disabled(!controller.isRecording)
-            .padding(.horizontal, 24)
-            .padding(.bottom, 24)
         }
         .padding(.top)
+        // Done (Stop) and Mark moment are pinned to the bottom, so no amount of content above can push them off the
+        // screen (Talk it out's question and choice once did, owner's iPhone 16e, 2026-12-01).
+        .safeAreaInset(edge: .bottom, spacing: 0) { controls }
         .background(Theme.background)
         .interactiveDismissDisabled()
         .task { await begin() }
