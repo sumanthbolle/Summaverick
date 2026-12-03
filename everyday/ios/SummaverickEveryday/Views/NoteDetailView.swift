@@ -12,13 +12,16 @@ struct NoteDetailView: View {
     let noteID: Int64
     /// The second to open at (a source link, a reminder). nil = the start.
     let startAt: Int?
+    /// Opened from a source's Play: playback starts at startAt at once.
+    var autoplay = false
     @State private var kind: Kind?
 
     enum Kind { case written, recording, missing }
 
-    init(noteID: Int64, startAt: Int? = nil) {
+    init(noteID: Int64, startAt: Int? = nil, autoplay: Bool = false) {
         self.noteID = noteID
         self.startAt = startAt
+        self.autoplay = autoplay
     }
 
     var body: some View {
@@ -26,7 +29,7 @@ struct NoteDetailView: View {
             switch kind {
             case nil: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             case .written: DiaryEntryView(noteID: noteID, startAt: startAt)
-            case .recording: RecordingDetailView(noteID: noteID, startAt: startAt)
+            case .recording: RecordingDetailView(noteID: noteID, startAt: startAt, autoplay: autoplay)
             case .missing: ContentUnavailableView("This came from a deleted recording.", systemImage: "trash.slash")
             }
         }
@@ -47,6 +50,8 @@ struct DiaryEntryView: View {
     @State private var entry: DiaryEntry?
     /// The cited passage's words, once its passages are read.
     @State private var cited: String?
+    /// A citation whose passage is no longer in the entry (its words were edited or deleted).
+    @State private var sourceChanged = false
     @State private var models = ModelManager.shared
     @State private var loaded = false
     @State private var compose: DiaryComposeRequest?
@@ -145,6 +150,11 @@ struct DiaryEntryView: View {
                     }
                 }
                 .accessibilityElement(children: .combine)
+                if sourceChanged {
+                    Label("Source changed. The cited words are no longer in this entry; ask again for a current answer.",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote).foregroundStyle(Theme.warning)
+                }
                 Text("My words").font(.caption.weight(.semibold)).foregroundStyle(Theme.secondary)
                     .accessibilityAddTraits(.isHeader)
                 paragraphs(e.body ?? "")
@@ -207,8 +217,10 @@ struct DiaryEntryView: View {
     private func load() async {
         entry = await CoreEngine.shared.diaryEntry(noteID)
         if let startAt {
+            // The passage with that id, or none: never other words shown as the evidence.
             let ps = await CoreEngine.shared.pieces(noteID)
-            cited = (ps.first { $0.startSec == startAt } ?? ps.first)?.text
+            cited = ps.first { $0.startSec == startAt }?.text
+            sourceChanged = cited == nil
         }
         loaded = true
     }
@@ -241,12 +253,18 @@ struct RecordingDetailView: View {
     let noteID: Int64
     /// The second to open at (a source link, a reminder). nil = the start.
     let startAt: Int?
+    /// A source's Play: playback starts at startAt as soon as the recording is loaded (once).
+    let autoplay: Bool
+    @State private var autoplayed = false
 
     @State private var note: Note?
     /// Its diary row: day, bookmark, who can read it.
     @State private var entry: DiaryEntry?
     /// Moments marked while recording (seconds).
     @State private var marks: [Int] = []
+    /// Keep this line, being edited before it is kept.
+    @State private var keeping: KeepLine?
+    struct KeepLine: Identifiable { let id = UUID(); var text: String; let sec: Int }
     @State private var confirmAIOff = false
     @State private var pickingDay = false
     @State private var day = Date()
@@ -317,7 +335,8 @@ struct RecordingDetailView: View {
         }
     }
 
-    init(noteID: Int64, startAt: Int? = nil) {
+    init(noteID: Int64, startAt: Int? = nil, autoplay: Bool = false) {
+        self.autoplay = autoplay
         self.noteID = noteID
         self.startAt = startAt
         _tab = State(initialValue: startAt == nil ? .summary : .transcript)
@@ -328,7 +347,7 @@ struct RecordingDetailView: View {
     /// A regenerate of this note is running: its progress and Stop show under the text.
     private var isRegeneratingHere: Bool { isThisNoteBusy && pipeline.regenerating?.noteID == noteID }
     private var presenting: Bool {
-        confirmDelete || fixing != nil || shareItem != nil || errorMessage != nil || confirmAIOff || pickingDay
+        confirmDelete || fixing != nil || shareItem != nil || errorMessage != nil || confirmAIOff || pickingDay || keeping != nil
     }
 
     var body: some View {
@@ -443,6 +462,25 @@ struct RecordingDetailView: View {
                             Spacer(minLength: 0)
                             Button("Include") { Task { await setAI(true) } }
                                 .buttonStyle(.pill).font(.footnote.weight(.semibold)).frame(minHeight: 44)
+                        }
+                    }
+                    if let e = entry, let line = e.kept_line {
+                        Button { if let sec = e.kept_sec { playMoment(noteID, sec) } } label: {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Image(systemName: e.kept_sec != nil && hasAudio ? "play.circle.fill" : "quote.opening")
+                                    .accessibilityHidden(true)
+                                Text(verbatim: "“\(line)”").font(.body.italic()).multilineTextAlignment(.leading)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text("Your line: \(line)"))
+                        .accessibilityHint(hasAudio ? Text("Plays the moment you said it") : Text(verbatim: ""))
+                    }
+                    if let e = entry, let f = e.follows, let d = e.follows_day {
+                        Button { openMoment = NoteMoment(noteID: f, startSec: nil) } label: {
+                            Label("Follows up \(AssistantFormat.day(d))", systemImage: "arrow.turn.down.right")
+                                .font(.footnote).frame(minHeight: 44)
                         }
                     }
                     if !marks.isEmpty {
@@ -565,6 +603,11 @@ struct RecordingDetailView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Its AI notes, memories, cards and map are removed, and Ask stops reading it now. The recording and its words stay, to play and search.")
+        }
+        .sheet(item: $keeping) { k in
+            KeepLineSheet(initial: k.text) { text in
+                Task { await updateEntry(["kept_line": text, "kept_sec": k.sec]) }
+            }
         }
         .sheet(isPresented: $pickingDay) {
             NavigationStack {
@@ -807,8 +850,10 @@ struct RecordingDetailView: View {
         .contentShape(RoundedRectangle(cornerRadius: 8))
         .contextMenu {
             Button { fixing = FixTarget(text: p.text) } label: { Label("Fix a word", systemImage: "character.cursor.ibeam") }
+            Button { keeping = KeepLine(text: p.text, sec: p.startSec) } label: { Label("Keep this line", systemImage: "quote.opening") }
         }
         .accessibilityAction(named: Text("Fix a word")) { fixing = FixTarget(text: p.text) }
+        .accessibilityAction(named: Text("Keep this line")) { keeping = KeepLine(text: p.text, sec: p.startSec) }
     }
 
     /// Saves the word for the next recordings and, when the person tapped the word that was wrong, corrects it in
@@ -1014,6 +1059,11 @@ struct RecordingDetailView: View {
         }
         entry = await CoreEngine.shared.diaryEntry(noteID)
         marks = await CoreEngine.shared.marks(noteID)
+        if autoplay, !autoplayed, let sec = startAt, let p = AudioRecorder.existingAudioPath(n?.audio_path) {
+            autoplayed = true
+            pieces = ps
+            playChapter(p, sec)
+        }
         // A diary-only recording has no AI notes: it opens on its words.
         if let entry, !entry.allowsAI, startAt == nil, note == nil { tab = .transcript }
         note = n
@@ -1386,5 +1436,35 @@ struct NoteFlowView: View {
         next = ReminderOccurrence.upcoming(rs, now: now, calendar: .current, days: 14).first { $0.date > now }
             .map { (text: $0.reminder.text, date: $0.date) }
         loaded = true
+    }
+}
+
+
+/// Keep this line: the sentence as heard, editable (a word heard wrong is fixed here), kept as the entry's line.
+struct KeepLineSheet: View {
+    let initial: String
+    let onKeep: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Your line", text: $text, axis: .vertical)
+                Text("This line shows on your diary. Tapping it plays the moment you said it.")
+                    .font(.footnote).foregroundStyle(Theme.secondary)
+            }
+            .themedForm()
+            .navigationTitle("Keep a line").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Keep") { onKeep(text); dismiss() }
+                        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+        .presentationDetents([.medium])
+        .onAppear { text = initial }
     }
 }

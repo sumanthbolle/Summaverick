@@ -1,5 +1,6 @@
 #include "check.h"
 #include <algorithm>
+#include <set>
 #include <sqlite3.h>
 #include <cstdio>
 #include <ctime>
@@ -323,4 +324,89 @@ TEST(diary_imported_recording_saved_with_day_and_access_at_once) {
     CHECK(s.create_entry({{"title", "x"}}) < 0);       // neither words nor audio
     CHECK(s.remove(id));
     CHECK(s.marks(id).empty());
+}
+
+static int64_t sec_of(Store &s, int64_t id, const std::string &text) {
+    for (const auto &p : s.pieces(id)) if (p["text"] == text) return p["start_sec"].get<int64_t>();
+    return -1;
+}
+
+TEST(diary_citation_keeps_pointing_at_the_same_words_after_edits) {
+    Store s(":memory:");
+    int64_t id = write(s, "Monday call.\nLet's start with three testers.\nI'll send the invites.", true);
+    const int64_t cited = sec_of(s, id, "Let's start with three testers.");
+    CHECK(cited >= 0);
+    // A paragraph inserted before it: same words, same id.
+    CHECK(s.update_entry(id, {{"body", "Weather was bad.\nMonday call.\nLet's start with three testers.\nI'll send the invites."}}));
+    CHECK_EQ(sec_of(s, id, "Let's start with three testers."), cited);
+    // One before it deleted: still the same.
+    CHECK(s.update_entry(id, {{"body", "Let's start with three testers.\nI'll send the invites."}}));
+    CHECK_EQ(sec_of(s, id, "Let's start with three testers."), cited);
+    // Its own words changed: the old id is gone (the reader says Source changed), and never given to other words.
+    CHECK(s.update_entry(id, {{"body", "Let's start with four testers.\nI'll send the invites."}}));
+    bool found = false;
+    for (const auto &p : s.pieces(id)) if (p["start_sec"].get<int64_t>() == cited) found = true;
+    CHECK(!found);
+    CHECK(s.update_entry(id, {{"body", "Something new.\nLet's start with four testers.\nI'll send the invites."}}));
+    for (const auto &p : s.pieces(id)) CHECK(p["start_sec"].get<int64_t>() != cited);
+    // Ids stay unique within the entry.
+    std::set<int64_t> ids;
+    for (const auto &p : s.pieces(id)) ids.insert(p["start_sec"].get<int64_t>());
+    CHECK_EQ(ids.size(), s.pieces(id).size());
+}
+
+TEST(diary_vector_made_during_withdrawal_is_not_saved_or_found) {
+    Store s(":memory:");
+    int64_t rec = s.create("Beta review", "en", "a.wav", "three testers", 40);
+    CHECK(s.set_pieces(rec, json::parse(R"([{"start_sec":42,"text":"Let's start with three testers."}])")));
+    // The embedding job picks the passage...
+    json pending = s.embed_pending("m", 10);
+    CHECK_EQ(pending.size(), (size_t)1);
+    const int64_t ref = pending[0]["ref"].get<int64_t>();
+    // ...the person makes the recording diary only (its passages stay: they are its transcript)...
+    CHECK(s.update_entry(rec, {{"ai_access", false}}));
+    // ...and the finished vector is refused.
+    CHECK(!s.set_embedding("piece", ref, {1.f, 0.f}, "m", "Let's start with three testers."));
+    CHECK_EQ(s.embedding_count("m"), (int64_t)0);
+    // A vector saved before the withdrawal is not found by meaning search either.
+    CHECK(s.update_entry(rec, {{"ai_access", true}}));
+    CHECK(s.set_embedding("piece", ref, {1.f, 0.f}, "m", "Let's start with three testers."));
+    CHECK_EQ(s.embeddings("piece", "m").size(), (size_t)1);
+    // Withdrawal drops the vector, and the passage no longer resolves for meaning search.
+    CHECK(s.update_entry(rec, {{"ai_access", false}}));
+    CHECK(s.embeddings("piece", "m").empty());
+    CHECK(s.piece_refs({ref}).empty());
+}
+
+TEST(diary_talk_it_out_keeps_a_line_and_comes_back) {
+    Store s(":memory:");
+    int64_t tue = s.create_entry({{"title", "Talk it out"}, {"audio_path", "/r/talk.wav"}, {"duration_seconds", 95},
+                                  {"entry_day", "2026-12-01"}, {"ai_access", false}});
+    CHECK(tue > 0);
+    // Keep a line: the person's words and where they were said.
+    CHECK(s.update_entry(tue, {{"kept_line", "  I had something to say and didn't say it. "}, {"kept_sec", 41}}));
+    json e = s.diary_entry(tue);
+    CHECK_EQ(e["kept_line"].get<std::string>(), std::string("I had something to say and didn't say it."));
+    CHECK_EQ(e["kept_sec"].get<int64_t>(), (int64_t)41);
+    // Come back on Friday: due from Friday, not before.
+    CHECK(s.update_entry(tue, {{"come_back_on", "2026-12-04"}}));
+    CHECK(s.diary_list({{"come_back_due", "2026-12-03"}}).empty());
+    CHECK_EQ(s.diary_list({{"come_back_due", "2026-12-04"}}).size(), (size_t)1);
+    CHECK(!s.update_entry(tue, {{"come_back_on", "Friday"}}));
+    // Friday's answer is linked, and Tuesday stops asking.
+    int64_t ans = s.create_entry({{"body", "Said it in the standup."}, {"entry_day", "2026-12-04"}, {"follows", tue}});
+    CHECK(ans > 0);
+    CHECK(s.diary_list({{"come_back_due", "2026-12-04"}}).empty());
+    json a = s.diary_entry(ans);
+    CHECK_EQ(a["follows"].get<int64_t>(), tue);
+    CHECK_EQ(a["follows_day"].get<std::string>(), std::string("2026-12-01"));
+    CHECK_EQ(s.diary_entry(tue)["followups"].get<int64_t>(), (int64_t)1);
+    CHECK_EQ(s.diary_list({{"follows", tue}}).size(), (size_t)1);
+    // Letting the line go.
+    CHECK(s.update_entry(tue, {{"kept_line", nullptr}}));
+    CHECK(s.diary_entry(tue)["kept_line"].is_null());
+    CHECK(s.diary_entry(tue)["kept_sec"].is_null());
+    // The first entry deleted: the follow-up stays, its link reads as none.
+    CHECK(s.remove(tue));
+    CHECK(s.diary_entry(ans)["follows"].is_null());
 }

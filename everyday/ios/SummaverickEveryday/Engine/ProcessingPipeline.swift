@@ -749,7 +749,8 @@ final class ProcessingPipeline {
         let title = "Recording " + Self.titleFormatter.string(from: Date())
         let noteLang = AppSettings.shared.notesLanguage
         // The recording is always kept, even when the AI cannot run yet.
-        let id = await engine.createNote(title: title, lang: noteLang, audioPath: audio.path, transcript: nil, durationSeconds: duration)
+        // A Talk it out recording is made with its choices (who can use it) in the same write.
+        let id = await TalkOptions.createNote(title: title, audioPath: audio.path, durationSeconds: duration)
         if id > 0 { await RecordingMarks.attach(audioPath: audio.path, noteID: id) }
         guard id > 0 else {
             // The marker stays on purpose (ruling B7): the next launch tries to save the recording as a note again.
@@ -3202,8 +3203,7 @@ final class ProcessingPipeline {
             let ms = Double(name.dropFirst("rec-".count).prefix { $0.isNumber }) ?? 0
             let started = ms > 0 ? Date(timeIntervalSince1970: ms / 1000) : Date()
             let title = "Recording " + Self.titleFormatter.string(from: started)
-            let id = await engine.createNote(title: title, lang: AppSettings.shared.notesLanguage, audioPath: path,
-                                             transcript: nil, durationSeconds: duration)
+            let id = await TalkOptions.createNote(title: title, audioPath: path, durationSeconds: duration)
             // Not saved: the marker stays on purpose, so the next launch tries again (ruling B7).
             guard id > 0 else { NSLog("[sve] unfinished recording %@: note not saved", name); continue }
             await RecordingMarks.attach(audioPath: path, noteID: id)

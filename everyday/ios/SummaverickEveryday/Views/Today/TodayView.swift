@@ -92,6 +92,8 @@ struct TodayView: View {
     @State private var importFailure: DiaryImport.Failure?
     /// One bookmarked entry worth reopening (Worth revisiting), or nil.
     @State private var revisit: DiaryEntry?
+    /// Entries the person asked to come back to by today ("Anything changed since …?"), oldest ask first.
+    @State private var comeBacks: [DiaryEntry] = []
     @AppStorage(SetupFlow.dayCardDismissedKey) private var dayCardDismissed = false
     @AppStorage("ai.unsupportedShown") private var unsupportedShown = false
 
@@ -143,10 +145,19 @@ struct TodayView: View {
                 switch route {
                 case .diary: DiaryView()
                 case .entry(let id): NoteDetailView(noteID: id)
+                case .moment(let id, let sec): NoteDetailView(noteID: id, startAt: sec, autoplay: true)
                 }
             }
             .sheet(item: $compose) { req in
-                DiaryComposer(editing: req.editing, prefill: req.prefill)
+                DiaryComposer(editing: req.editing, prefill: req.prefill, aiAccess: req.aiAccess, follows: req.follows,
+                              followsDay: req.followsDay)
+            }
+            // Type instead, from Talk it out (and Write on a follow-up): the composer with the same choices.
+            .onChange(of: router.writeRequest?.id) { _, _ in
+                guard let w = router.writeRequest else { return }
+                router.writeRequest = nil
+                router.tab = .today
+                compose = DiaryComposeRequest(editing: nil, aiAccess: w.aiAccess, follows: w.follows, followsDay: w.followsDay)
             }
             .fileImporter(isPresented: $picking, allowedContentTypes: DiaryImport.types, allowsMultipleSelection: false) { result in
                 if case .success(let urls) = result, let url = urls.first { prepareImport(url) }
@@ -250,6 +261,7 @@ struct TodayView: View {
     private var captureRow: some View {
         VStack(alignment: .leading, spacing: 10) {
             // Write and Import side by side, in the same places every visit; stacked at accessibility text sizes.
+            talkButton
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) { writeButton; importButton }
                 VStack(spacing: 10) { writeButton; importButton }
@@ -294,12 +306,22 @@ struct TodayView: View {
         }
     }
 
+    /// Talk it out: speak as in a voice note to yourself; Diary only unless chosen otherwise before speaking.
+    private var talkButton: some View {
+        Button { router.talkRequest = TalkRequest() } label: {
+            Label("Talk it out", systemImage: "waveform")
+                .font(.headline).lineLimit(1).frame(maxWidth: .infinity, minHeight: 50)
+        }
+        .buttonStyle(.pillProminent)
+        .accessibilityHint(Text("Say what's on your mind. Saved in your diary only."))
+    }
+
     private var writeButton: some View {
         Button { compose = DiaryComposeRequest(editing: nil) } label: {
             Label(newDraft == nil ? "Write" : "Continue writing", systemImage: "square.and.pencil")
                 .font(.headline).lineLimit(1).frame(maxWidth: .infinity, minHeight: 50)
         }
-        .buttonStyle(.pillProminent)
+        .buttonStyle(.pill)
     }
 
     /// Files (a Voice Memo saved there, an audio or text file), or the clipboard into a new entry.
@@ -334,6 +356,7 @@ struct TodayView: View {
                     }
                 }
             }
+            ForEach(comeBacks) { comeBackCard($0) }
             if diaryFailed {
                 HStack(spacing: 12) {
                     Label("I couldn't open your diary.", systemImage: "exclamationmark.triangle.fill")
@@ -371,7 +394,7 @@ struct TodayView: View {
     private func diaryCards(_ entries: [DiaryEntry], showsDay: Bool) -> some View {
         VStack(spacing: 0) {
             ForEach(entries) { e in
-                NavigationLink(value: DiaryRoute.entry(e.id)) {
+                NavigationLink(value: DiaryRoute.open(e)) {
                     HStack(spacing: 8) {
                         DiaryCard(entry: e, showsDay: showsDay)
                         Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Theme.secondary)
@@ -399,6 +422,45 @@ struct TodayView: View {
         if let older { earlierEntries = older }
         newDraft = await e.draft(key: "new")
         revisit = await Revisit.pick()
+        comeBacks = (await e.diaryEntries(limit: 3, comeBackDue: today) ?? []).reversed()
+    }
+
+    private func comeBackCard(_ r: DiaryEntry) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Anything changed since \(AssistantFormat.day(r.entry_day))?").font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            if let line = r.kept_line {
+                Text(verbatim: "“\(line)”").font(.body.italic()).lineLimit(3)
+            } else {
+                Text(r.heading).font(.body).foregroundStyle(Theme.secondary).lineLimit(2)
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { comeBackButtons(r) }
+                VStack(alignment: .leading, spacing: 8) { comeBackButtons(r) }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    @ViewBuilder private func comeBackButtons(_ r: DiaryEntry) -> some View {
+        Button("Talk") {
+            router.talkRequest = TalkRequest(aiAccess: r.allowsAI, follows: r.id, followsDay: r.entry_day)
+        }
+        .buttonStyle(.pillProminent).frame(minHeight: 44)
+        Button("Write") {
+            compose = DiaryComposeRequest(editing: nil, aiAccess: r.allowsAI, follows: r.id, followsDay: r.entry_day)
+        }
+        .buttonStyle(.pill).frame(minHeight: 44)
+        Button("Open") { path.append(DiaryRoute.open(r)) }.buttonStyle(.pill).frame(minHeight: 44)
+        Button("Not now") {
+            Task {
+                if await CoreEngine.shared.updateEntry(r.id, ["come_back_on": ""]) { ComeBack.cancel(noteID: r.id) }
+                await reloadDiary()
+            }
+        }
+        .buttonStyle(.pill).frame(minHeight: 44)
     }
 
     private func revisitCard(_ r: DiaryEntry) -> some View {
@@ -932,6 +994,14 @@ struct BeforeMeetingCard: View {
 enum DiaryRoute: Hashable {
     case diary
     case entry(Int64)
+    /// A kept line: the recording opens playing the moment it was said.
+    case moment(Int64, Int)
+
+    /// Where an entry's row goes: its kept line plays when it has one and its audio, else it opens.
+    static func open(_ e: DiaryEntry) -> DiaryRoute {
+        if let sec = e.kept_sec, e.hasAudio, !e.isWritten { return .moment(e.id, sec) }
+        return .entry(e.id)
+    }
 }
 
 /// What the composer is opened for: a new entry, or an edit of a written one.
@@ -939,6 +1009,11 @@ struct DiaryComposeRequest: Identifiable {
     let editing: DiaryEntry?
     /// Words to start a new entry with (Paste text).
     var prefill: String? = nil
+    /// Who can use it, already chosen (Type instead from Talk it out); nil: the person's default.
+    var aiAccess: Bool? = nil
+    /// The entry it answers ("Anything changed since Tuesday?") and that entry's day.
+    var follows: Int64? = nil
+    var followsDay: String? = nil
     var id: String { editing.map { "note.\($0.id)" } ?? "new" }
 }
 
@@ -966,7 +1041,21 @@ struct DiaryCard: View {
                         .accessibilityLabel(Text("Diary only"))
                 }
             }
-            Text(entry.heading).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
+            if let line = entry.kept_line {
+                // The line they kept, in their own words; the row plays it in their voice.
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if entry.kept_sec != nil && entry.hasAudio {
+                        Image(systemName: "play.circle").foregroundStyle(Theme.accent).accessibilityHidden(true)
+                    }
+                    Text(verbatim: "“\(line)”").font(.headline.italic()).lineLimit(3).multilineTextAlignment(.leading)
+                }
+            } else {
+                Text(entry.heading).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
+            }
+            if let d = entry.follows_day {
+                Label("Follows up \(AssistantFormat.day(d))", systemImage: "arrow.turn.down.right")
+                    .font(.caption).foregroundStyle(Theme.secondary)
+            }
             if let excerpt, !excerpt.isEmpty {
                 Text(excerpt).font(.subheadline).foregroundStyle(Theme.secondary).lineLimit(2)
                     .multilineTextAlignment(.leading)
@@ -1007,7 +1096,11 @@ struct SourceButton: View {
     @State private var resolved = false
 
     var body: some View {
-        Button { router.openNote = (noteID, startSec) } label: {
+        Button {
+            // Play means play: the recording opens already playing from the cited second.
+            router.autoplay = plays && entry?.isWritten != true
+            router.openNote = (noteID, startSec)
+        } label: {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: icon).accessibilityHidden(true)
                 Text(verbatim: line).multilineTextAlignment(.leading)
@@ -1057,6 +1150,9 @@ struct SourceButton: View {
 struct DiaryComposer: View {
     let editing: DiaryEntry?
     var prefill: String? = nil
+    var aiAccess: Bool? = nil
+    var follows: Int64? = nil
+    var followsDay: String? = nil
     var onSaved: (Int64) -> Void = { _ in }
 
     @Environment(\.dismiss) private var dismiss
@@ -1097,7 +1193,8 @@ struct DiaryComposer: View {
                             .scrollContentBackground(.hidden)
                             .overlay(alignment: .topLeading) {
                                 if text.isEmpty {
-                                    Text("What happened today?").font(.body).foregroundStyle(Theme.secondary)
+                                    Text(followsDay.map { String(localized: "Anything changed since \(AssistantFormat.day($0))?") }
+                                         ?? String(localized: "What happened today?")).font(.body).foregroundStyle(Theme.secondary)
                                         .padding(.top, 8).padding(.leading, 5).allowsHitTesting(false)
                                         .accessibilityHidden(true)
                                 }
@@ -1184,7 +1281,7 @@ struct DiaryComposer: View {
             day = e.day
             includeAI = e.allowsAI
         } else {
-            includeAI = AppSettings.shared.diaryIncludesAI
+            includeAI = aiAccess ?? AppSettings.shared.diaryIncludesAI
         }
         let pasted = prefill?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if let d = await engine.draft(key: key) {
@@ -1238,7 +1335,8 @@ struct DiaryComposer: View {
             if e.isWritten { f["body"] = text; f["ai_access"] = includeAI }
             if await engine.updateEntry(e.id, f) { savedID = e.id }
         } else {
-            savedID = await engine.createEntry(title: title, body: text, day: ymd, aiAccess: includeAI, draftKey: key)
+            savedID = await engine.createEntry(title: title, body: text, day: ymd, aiAccess: includeAI, draftKey: key, follows: follows)
+            if let follows { ComeBack.cancel(noteID: follows) }
         }
         guard let id = savedID else {
             status = .saveFailed
@@ -1333,7 +1431,7 @@ struct DiaryView: View {
                 ForEach(groups, id: \.day) { g in
                     Section {
                         ForEach(g.entries) { e in
-                            NavigationLink(value: DiaryRoute.entry(e.id)) { DiaryCard(entry: e) }
+                            NavigationLink(value: DiaryRoute.open(e)) { DiaryCard(entry: e) }
                                 .swipeActions(edge: .leading) {
                                     Button { Task { await toggleBookmark(e) } } label: {
                                         Label(e.isBookmarked ? "Remove bookmark" : "Bookmark",
@@ -1572,7 +1670,7 @@ enum DiaryImport {
             case .tooLarge: return String(localized: "This text file is too large to import. Split it into smaller files.")
             case .noSpace: return String(localized: "There isn't enough free space on this iPhone. Free some space, then try again.")
             case .empty: return String(localized: "This file is empty.")
-            case .conversion: return String(localized: "I couldn't read the audio in this file. Try another file, or export it again as M4A or WAV.")
+            case .conversion: return String(localized: "I couldn't read all of the audio in this file, so nothing was saved. Try again, or export it again as M4A or WAV.")
             }
         }
     }
@@ -1607,7 +1705,7 @@ enum DiaryImport {
         let name = url.deletingPathExtension().lastPathComponent
         let date = values?.contentModificationDate ?? values?.creationDate
         if audio {
-            guard let f = try? AVAudioFile(forReading: copy), f.processingFormat.sampleRate > 0, f.length > 0 else {
+            guard !wavCutShort(data), let f = try? AVAudioFile(forReading: copy), f.processingFormat.sampleRate > 0, f.length > 0 else {
                 try? FileManager.default.removeItem(at: copy)
                 return .failure(.conversion)
             }
@@ -1624,6 +1722,25 @@ enum DiaryImport {
             return .failure(.empty)
         }
         return .success(ImportCandidate(copy: copy, kind: .text(text), name: name, fileDate: date, sha: sha))
+    }
+
+    /// A WAV whose header promises more audio than the file holds (a copy cut short): AVFoundation would read what is
+    /// there and call it whole, so it is refused here.
+    nonisolated static func wavCutShort(_ data: Data) -> Bool {
+        let b = [UInt8](data.prefix(4096))
+        guard b.count >= 12, b[0..<4] == [0x52, 0x49, 0x46, 0x46], b[8..<12] == [0x57, 0x41, 0x56, 0x45] else { return false }
+        func le32(_ i: Int) -> UInt32 { UInt32(b[i]) | UInt32(b[i + 1]) << 8 | UInt32(b[i + 2]) << 16 | UInt32(b[i + 3]) << 24 }
+        var p = 12
+        while p + 8 <= b.count {
+            let size = le32(p + 4)
+            if b[p..<p + 4] == [0x64, 0x61, 0x74, 0x61] {   // "data"
+                // 0 or 0xFFFFFFFF: written by a recorder that never finished its header; nothing promised.
+                guard size != 0, size != 0xFFFF_FFFF else { return false }
+                return UInt64(data.count) < UInt64(p + 8) + UInt64(size)
+            }
+            p += 8 + Int(size) + Int(size & 1)
+        }
+        return false
     }
 
     static func discard(_ c: ImportCandidate) { try? FileManager.default.removeItem(at: c.copy) }
@@ -1697,6 +1814,7 @@ enum DiaryImport {
                                        AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false]
         var written: AVAudioFramePosition = 0
         do {
+            defer { if written == 0 { try? FileManager.default.removeItem(at: part) } }
             let output = try AVAudioFile(forWriting: part, settings: settings, commonFormat: .pcmFormatInt16, interleaved: true)
             let chunk: AVAudioFrameCount = 32_768
             guard let inBuf = AVAudioPCMBuffer(pcmFormat: input.processingFormat, frameCapacity: chunk),
@@ -1704,17 +1822,21 @@ enum DiaryImport {
                                                 frameCapacity: AVAudioFrameCount(Double(chunk) * 16_000 / input.processingFormat.sampleRate) + 1024)
             else { throw Failure.conversion }
             var ended = false
+            // A read that fails part way is an error, never the end: a recording cut short must not be saved as whole.
+            var readFailed = false
             while true {
                 var error: NSError?
                 let status = converter.convert(to: outBuf, error: &error) { _, outStatus in
                     if ended { outStatus.pointee = .endOfStream; return nil }
+                    if input.framePosition >= input.length { ended = true; outStatus.pointee = .endOfStream; return nil }
                     do {
                         try input.read(into: inBuf, frameCount: chunk)
-                    } catch { ended = true; outStatus.pointee = .endOfStream; return nil }
-                    if inBuf.frameLength == 0 { ended = true; outStatus.pointee = .endOfStream; return nil }
+                    } catch { readFailed = true; ended = true; outStatus.pointee = .endOfStream; return nil }
+                    if inBuf.frameLength == 0 { readFailed = true; ended = true; outStatus.pointee = .endOfStream; return nil }
                     outStatus.pointee = .haveData
                     return inBuf
                 }
+                if readFailed { throw Failure.conversion }
                 if status == .error { throw error ?? Failure.conversion }
                 if outBuf.frameLength > 0 {
                     try output.write(from: outBuf)
@@ -1723,7 +1845,12 @@ enum DiaryImport {
                 if status == .endOfStream || (ended && outBuf.frameLength == 0) { break }
             }
         }
-        guard written > 0 else { try? FileManager.default.removeItem(at: part); throw Failure.conversion }
+        // Every source frame read, and about as long as the source (resampling rounds a little).
+        let expected = Double(input.length) * 16_000 / input.processingFormat.sampleRate
+        guard written > 0, input.framePosition >= input.length, Double(written) >= expected * 0.99 - 16_000 else {
+            try? FileManager.default.removeItem(at: part)
+            throw Failure.conversion
+        }
         try? FileManager.default.removeItem(at: wav)
         try FileManager.default.moveItem(at: part, to: wav)
         return written

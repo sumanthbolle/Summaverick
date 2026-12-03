@@ -6,6 +6,7 @@
 #include <ctime>
 #include <cstring>
 #include <map>
+#include <set>
 
 namespace sve {
 
@@ -383,7 +384,13 @@ bool Store::add_missing_columns() {
                                      {"notes", "updated_at",
                                       "ALTER TABLE notes ADD COLUMN updated_at INTEGER; UPDATE notes SET updated_at=created_at"},
                                      {"notes", "bookmarked", "ALTER TABLE notes ADD COLUMN bookmarked INTEGER NOT NULL DEFAULT 0"},
-                                     {"notes", "ai_access", "ALTER TABLE notes ADD COLUMN ai_access INTEGER NOT NULL DEFAULT 1"}};
+                                     {"notes", "ai_access", "ALTER TABLE notes ADD COLUMN ai_access INTEGER NOT NULL DEFAULT 1"},
+                                     // Talk it out: the line the person kept (their own words) and where it was said;
+                                     // the day they chose to come back to it; the entry this one follows up.
+                                     {"notes", "kept_line", "ALTER TABLE notes ADD COLUMN kept_line TEXT"},
+                                     {"notes", "kept_sec", "ALTER TABLE notes ADD COLUMN kept_sec INTEGER"},
+                                     {"notes", "come_back_on", "ALTER TABLE notes ADD COLUMN come_back_on TEXT"},
+                                     {"notes", "follows", "ALTER TABLE notes ADD COLUMN follows INTEGER"}};
     auto missing = [&](const char *t, const char *c) {
         return query_rows((std::string("SELECT 1 FROM pragma_table_info('") + t + "') WHERE name=?").c_str(), {c}).empty();
     };
@@ -1853,7 +1860,8 @@ bool Store::set_embedding(const std::string &kind, int64_t ref, const std::vecto
     // Only for a piece or memory that still exists with the text that was embedded (it may be deleted, edited or
     // written again under the same rowid while its vector is made).
     const std::string sql = std::string("INSERT OR REPLACE INTO embeddings(kind,ref,vec,model) SELECT ?,?,?,? WHERE EXISTS (") +
-                            (kind == "piece" ? "SELECT 1 FROM transcript_pieces WHERE rowid=? AND text=?"
+                            (kind == "piece" ? "SELECT 1 FROM transcript_pieces p JOIN notes n ON n.id=p.note_id WHERE p.rowid=? AND p.text=? "
+                                                 "AND n.ai_access=1"   // made diary only while the vector was made: not saved
                                                : "SELECT 1 FROM memories WHERE id=? AND text=?") + ")";
     sqlite3_stmt *st = nullptr;
     if (sqlite3_prepare_v2(db_, sql.c_str(), -1, &st, nullptr) != SQLITE_OK) { err_ = sqlite3_errmsg(db_); return false; }
@@ -1875,8 +1883,8 @@ std::vector<std::pair<int64_t, std::vector<float>>> Store::embeddings(const std:
     const char *sql = kind == "memory"
         ? "SELECT e.ref, e.vec FROM embeddings e JOIN memories m ON m.id=e.ref WHERE e.kind='memory' AND e.model=? AND "
           "m.review<>'wrong' AND m.origin<>'medicine' AND m.superseded_by IS NULL AND m.queue=0 ORDER BY e.ref"
-        : "SELECT e.ref, e.vec FROM embeddings e JOIN transcript_pieces p ON p.rowid=e.ref WHERE e.kind='piece' AND e.model=? "
-          "ORDER BY e.ref";
+        : "SELECT e.ref, e.vec FROM embeddings e JOIN transcript_pieces p ON p.rowid=e.ref JOIN notes n ON n.id=p.note_id "
+          "WHERE e.kind='piece' AND e.model=? AND n.ai_access=1 ORDER BY e.ref";
     if (kind != "piece" && kind != "memory") return out;
     sqlite3_stmt *st = nullptr;
     if (sqlite3_prepare_v2(db_, sql, -1, &st, nullptr) != SQLITE_OK) { err_ = sqlite3_errmsg(db_); return out; }
@@ -1928,7 +1936,9 @@ json Store::search_piece_refs(const std::string &q, int limit) {
 json Store::piece_refs(const std::vector<int64_t> &refs) {
     json out = json::array();
     for (int64_t r : refs) {
-        json row = query_rows("SELECT rowid AS ref, note_id, start_sec FROM transcript_pieces WHERE rowid=?", {r});
+        // Resolved against the note's access now, not when the vector was made.
+        json row = query_rows("SELECT p.rowid AS ref, p.note_id AS note_id, p.start_sec AS start_sec FROM transcript_pieces p "
+                              "JOIN notes n ON n.id=p.note_id WHERE p.rowid=? AND n.ai_access=1", {r});
         if (!row.empty()) out.push_back(row[0]);
     }
     return out;
@@ -2132,17 +2142,34 @@ bool Store::drop_derived(int64_t note_id) {
 }
 
 bool Store::put_diary_pieces(int64_t note_id, const std::string &body) {
+    const json old = query_rows("SELECT start_sec, text FROM transcript_pieces WHERE note_id=? ORDER BY idx", {note_id});
     if (!run("DELETE FROM embeddings WHERE kind='piece' AND ref IN (SELECT rowid FROM transcript_pieces WHERE note_id=?)",
              {note_id}) ||
         !run("DELETE FROM transcript_pieces WHERE note_id=?", {note_id}))
         return false;
-    // A written passage's start_sec is its index: there is no audio time, and a citation then opens that passage.
+    // A written passage's start_sec is its stable id (there is no audio time): a passage whose words are unchanged
+    // keeps its id wherever it moves, a new or changed one gets the next unused id, so a citation never points at
+    // other words after an edit. The highest id ever given is kept, so a deleted passage's id is never reused.
+    std::map<std::string, std::vector<int64_t>> kept;
+    for (const auto &r : old) kept[r["text"].get<std::string>()].push_back(r["start_sec"].get<int64_t>());
+    const std::string key = "passage.next." + std::to_string(note_id);
+    int64_t next = 0;
+    if (auto v = setting_get(key)) next = std::max<int64_t>(next, std::atoll(v->c_str()));
+    for (const auto &r : old) next = std::max<int64_t>(next, r["start_sec"].get<int64_t>() + 1);
+    std::set<int64_t> used;   // entries from before ids gave every passage 0: each id is given once
     int idx = 0;
     for (const auto &p : diary_pieces(body)) {
-        if (!run("INSERT INTO transcript_pieces(note_id,idx,start_sec,text) VALUES(?,?,?,?)", {note_id, idx, idx, p["text"]}))
+        const std::string t = p["text"].get<std::string>();
+        int64_t id = -1;
+        auto it = kept.find(t);
+        if (it != kept.end() && !it->second.empty()) { id = it->second.front(); it->second.erase(it->second.begin()); }
+        if (id < 0 || used.count(id)) id = next++;
+        used.insert(id);
+        if (!run("INSERT INTO transcript_pieces(note_id,idx,start_sec,text) VALUES(?,?,?,?)", {note_id, idx, id, t}))
             return false;
         ++idx;
     }
+    if (!setting_set(key, std::to_string(next))) return false;
     return true;
 }
 
@@ -2173,6 +2200,11 @@ int64_t Store::create_entry(const json &e) {
                    audio.empty() ? json(nullptr) : json(audio), audio.empty() ? "text" : "recording",
                    day.empty() ? json(nullptr) : json(day), now, jget(e, "entry_tz"), now, ai ? 1 : 0}, &id);
     ok = ok && (!ai || !audio.empty() || put_diary_pieces(id, body));
+    // A follow-up ("Anything changed since Tuesday?"): linked, and the entry it answers no longer asks.
+    const json follows = jget(e, "follows");
+    if (ok && follows.is_number_integer())
+        ok = run("UPDATE notes SET follows=? WHERE id=? AND EXISTS (SELECT 1 FROM notes WHERE id=?)", {follows, id, follows}) &&
+             run("UPDATE notes SET come_back_on=NULL WHERE id=?", {follows});
     ok = ok && (key.empty() || run("DELETE FROM drafts WHERE key=?", {key}));
     if (!ok) { std::string m = err_; rollback(); err_ = m; return -1; }
     return commit() ? id : -1;
@@ -2208,6 +2240,19 @@ bool Store::update_entry(int64_t id, const json &f) {
     }
     if (f.contains("bookmarked") && !run("UPDATE notes SET bookmarked=? WHERE id=?", {bget(f, "bookmarked", false) ? 1 : 0, id}))
         return fail("");
+    if (f.contains("kept_line")) {
+        // The person's own line, or null to let it go; kept_sec where it was said (null for words with no time).
+        const std::string line = f["kept_line"].is_string() ? trimmed(f["kept_line"].get<std::string>()) : "";
+        const json sec = jget(f, "kept_sec");
+        if (!run("UPDATE notes SET kept_line=?, kept_sec=? WHERE id=?",
+                 {line.empty() ? json(nullptr) : json(line), line.empty() || !sec.is_number_integer() ? json(nullptr) : sec, id}))
+            return fail("");
+    }
+    if (f.contains("come_back_on")) {
+        const std::string d = sget(f, "come_back_on");
+        if (!d.empty() && !valid_day(d)) return fail("bad day");
+        if (!run("UPDATE notes SET come_back_on=? WHERE id=?", {d.empty() ? json(nullptr) : json(d), id})) return fail("");
+    }
     bool ai = was_ai;
     if (f.contains("ai_access")) {
         ai = bget(f, "ai_access", false);
@@ -2227,7 +2272,11 @@ static const std::string kEntryCols =
     std::string("n.id AS id, n.title AS title, n.lang AS lang, n.capture AS capture, ") + kEntryDay +
     " AS entry_day, n.entry_tz AS entry_tz, n.created_at AS created_at, COALESCE(n.updated_at,n.created_at) AS updated_at, "
     "n.duration_seconds AS duration_seconds, n.audio_path IS NOT NULL AS has_audio, n.bookmarked AS bookmarked, "
-    "n.ai_access AS ai_access, n.revision AS revision";
+    "n.ai_access AS ai_access, n.revision AS revision, n.kept_line AS kept_line, n.kept_sec AS kept_sec, "
+    "n.come_back_on AS come_back_on, "
+    "(SELECT f.id FROM notes f WHERE f.id=n.follows) AS follows, "
+    "(SELECT f.entry_day FROM notes f WHERE f.id=n.follows) AS follows_day, "
+    "(SELECT count(*) FROM notes c WHERE c.follows=n.id) AS followups";
 
 json Store::diary_entry(int64_t id) {
     json r = query_rows(("SELECT " + kEntryCols + ", n.transcript AS body FROM notes n WHERE n.id=?").c_str(), {id});
@@ -2251,6 +2300,14 @@ json Store::diary_list(const json &f) {
         binds.push_back(d);
     }
     if (bget(f, "bookmarked", false)) sql += " AND n.bookmarked=1";
+    // Entries the person asked to come back to by this day; the follow-ups of one entry.
+    const std::string due = sget(f, "come_back_due");
+    if (!due.empty()) {
+        if (!valid_day(due)) { err_ = "bad day"; return json::array(); }
+        sql += " AND n.come_back_on IS NOT NULL AND n.come_back_on<=?";
+        binds.push_back(due);
+    }
+    if (jget(f, "follows").is_number_integer()) { sql += " AND n.follows=?"; binds.push_back(jget(f, "follows")); }
     // A page after another: entries strictly older than the last row shown (the list's own order).
     const json after = jget(f, "after");
     if (after.is_object()) {
