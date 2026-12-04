@@ -634,7 +634,7 @@ final class ProcessingPipeline {
             let l = heat.level
             return l == .paused || HeatGovernor.now - start >= rest(l)
         }
-        while !over(), !abort.isSet, !LiveTranscriber.shared.liveRunning {
+        while !over(), !abort.isSet, !frontClaimed {
             // The rest is work going on (up to 3 minutes): without a sign of life the heartbeat stops, the lock-screen
             // progress stands still and iOS ends the task as "Failed".
             ContinuedWork.beat()
@@ -647,14 +647,37 @@ final class ProcessingPipeline {
         return true
     }
 
+    /// Questions in Ask waiting for the model (holdForQuestion). While one waits, note work steps aside at its next
+    /// piece, section or output exactly as for a recording (LiveFirst), and nothing new or resumed starts; the last
+    /// release resumes it. Before this, Ask refused with "busy" for as long as a note's notes were written (minutes).
+    @ObservationIgnored private var questionHolds = 0
+    var personAsking: Bool { questionHolds > 0 }
+    /// A recording's live transcription or a person's question has the model first.
+    private var frontClaimed: Bool { LiveTranscriber.shared.liveRunning || personAsking }
+
+    /// Ask has a question for the model: note work makes way at its next boundary; memory work stops now.
+    func holdForQuestion() {
+        questionHolds += 1
+        if memoryWork { memoryStop.set(true) }
+        NSLog("[sve] a question waits: note work steps aside")
+    }
+
+    /// The question has its answer (or was stopped): waiting note work carries on.
+    func releaseQuestion() {
+        questionHolds = max(0, questionHolds - 1)
+        guard questionHolds == 0 else { return }
+        NSLog("[sve] question done: note work carries on")
+        if !isWorking && !resuming { Task { await self.resumeInterrupted() } }
+    }
+
     /// Before each piece, section or output (from the heat gate): a recording runs, so this run steps aside and
     /// releases the model to its live transcription (LiveFirst); the piece, section or output just finished is kept.
     /// A notes run's note goes back to `interrupted`, quietly (no notice, no failure, no overnight mark, no cut-off
     /// Live Activity: waitsQuietly), and carries on after Stop through the resume loop, which never runs while
     /// recording. A regenerate is queued again instead (runRegenerate), with no cut-off counted.
     private func stepsAside(_ id: Int64) -> Bool {
-        guard LiveFirst.yields(recording: LiveTranscriber.shared.liveRunning, runIsLive: false) else { return false }
-        NSLog("[sve] note %lld steps aside for the recording", id)
+        guard LiveFirst.yields(recording: frontClaimed, runIsLive: false) else { return false }
+        NSLog("[sve] note %lld steps aside for %@", id, personAsking ? "a question" : "the recording")
         runSteppedAside = true
         // Notes only waiting their turn behind this run (not cut off, not paused for heat) wait for the recording too.
         let behind = interrupted.filter {
@@ -671,7 +694,7 @@ final class ProcessingPipeline {
     /// Stepped aside for the recording that is still running: nothing cuts it off meanwhile.
     private func waitsQuietly(_ id: Int64) -> Bool {
         LiveFirst.waitsQuietly(steppedAside: steppedAside.contains(id) && interrupted.contains(id),
-                               recording: LiveTranscriber.shared.isRecording)
+                               recording: LiveTranscriber.shared.isRecording || personAsking)
     }
 
     private func markAutoTried(_ id: Int64) {
@@ -1881,7 +1904,7 @@ final class ProcessingPipeline {
         activeNoteID = nil
         notesStored = true
         let abort = self.abort
-        func yields() -> Bool { LiveFirst.yields(recording: LiveTranscriber.shared.liveRunning, runIsLive: false) }
+        func yields() -> Bool { LiveFirst.yields(recording: frontClaimed, runIsLive: false) }
         let heat = HeatGovernor.shared, start = HeatGovernor.now
         while !HeatLadder.restOver(level: heat.level, started: start, now: HeatGovernor.now), !abort.isSet, !yields() {
             do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
@@ -1907,7 +1930,7 @@ final class ProcessingPipeline {
         activeNoteID = nil
         notesStored = true   // an expiry only stops it
         let abort = self.abort
-        func yields() -> Bool { LiveFirst.yields(recording: LiveTranscriber.shared.liveRunning, runIsLive: false) }
+        func yields() -> Bool { LiveFirst.yields(recording: frontClaimed, runIsLive: false) }
         let heat = HeatGovernor.shared, start = HeatGovernor.now
         while !HeatLadder.restOver(level: heat.level, started: start, now: HeatGovernor.now), !abort.isSet, !yields() {
             do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
@@ -2010,7 +2033,7 @@ final class ProcessingPipeline {
         activeNoteID = nil
         notesStored = true   // an expiry only stops it
         let abort = self.abort
-        func yields() -> Bool { LiveFirst.yields(recording: LiveTranscriber.shared.liveRunning, runIsLive: false) }
+        func yields() -> Bool { LiveFirst.yields(recording: frontClaimed, runIsLive: false) }
         let heat = HeatGovernor.shared, start = HeatGovernor.now
         while !HeatLadder.restOver(level: heat.level, started: start, now: HeatGovernor.now), !abort.isSet, !yields() {
             do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
@@ -2524,7 +2547,7 @@ final class ProcessingPipeline {
     /// starts, the phone gets too hot or the caller's task is cancelled (the screen was left), keeping every
     /// finished section. A note that still needs its notes gets its sections from regenerate instead.
     func backfillSections(noteID: Int64) async {
-        guard !isWorking, appIsActive, ModelManager.shared.isReady, !LiveTranscriber.shared.isRecording,
+        guard !isWorking, appIsActive, ModelManager.shared.isReady, !LiveTranscriber.shared.isRecording, !personAsking,
               !interrupted.contains(noteID), HeatGovernor.shared.level != .paused else { return }
         starting = true
         defer { starting = false }
@@ -2684,7 +2707,7 @@ final class ProcessingPipeline {
     /// starts, a note's notes may start, the phone gets too hot, the run is cut off, or the person asks for something
     /// (yieldMemories). Never keeps the screen on.
     func backfillMemories() async {
-        guard !isWorking, !resuming, !memoriesHeld, ModelManager.shared.isReady, !LiveTranscriber.shared.isRecording,
+        guard !isWorking, !resuming, !memoriesHeld, ModelManager.shared.isReady, !LiveTranscriber.shared.isRecording, !personAsking,
               appIsActive || overnightRun != nil, !(overnightRun?.isSet ?? false),
               HeatGovernor.shared.level != .paused, nextToResume(tried: []) == nil else { return }
         starting = true
@@ -2788,7 +2811,7 @@ final class ProcessingPipeline {
             NSLog("[sve] note %lld: reminders and tasks already extracted; not extracted again", noteID)
             return
         }
-        if LiveFirst.yields(recording: LiveTranscriber.shared.liveRunning, runIsLive: false) {
+        if LiveFirst.yields(recording: frontClaimed, runIsLive: false) {
             // One model call with no boundary inside: it waits for the recording, queued (it runs after Stop).
             NSLog("[sve] note %lld steps aside for the recording", noteID)
             queued = TapQueue.enqueue(queued, QueuedTap(noteID: noteID, kind: .findReminders))
@@ -2799,7 +2822,7 @@ final class ProcessingPipeline {
         activeNoteID = noteID
         lastFailure[noteID] = nil
         let abort = self.abort
-        func yields() -> Bool { LiveFirst.yields(recording: LiveTranscriber.shared.liveRunning, runIsLive: false) }
+        func yields() -> Bool { LiveFirst.yields(recording: frontClaimed, runIsLive: false) }
         // The heat ladder: eased or minimal rests first (cut short by a cooler phone, an expiry or a recording).
         if !(await quietHeatGate({ abort.isSet || yields() })) {
             if yields() {   // a recording started during the rest: it waits, queued, as above
@@ -2945,7 +2968,7 @@ final class ProcessingPipeline {
     private func waitingToRun(tried: Set<Int64>, triedTaps: [QueuedTap], triedInsights: Set<Int64> = [],
                               triedChecks: Set<Int64> = []) -> Int {
         guard appIsActive || ContinuedWork.shared.isHeld || overnightRun != nil, !(overnightRun?.isSet ?? false),
-              !LiveTranscriber.shared.isRecording, ModelManager.shared.isReady,
+              !LiveTranscriber.shared.isRecording, !personAsking, ModelManager.shared.isReady,
               HeatGovernor.shared.level != .paused else { return 0 }
         return runnableTaps(tried: triedTaps).count + resumable(tried: tried).count
             + insightDue.subtracting(triedInsights).count + checksDue.subtracting(triedChecks).count
@@ -3009,7 +3032,7 @@ final class ProcessingPipeline {
             endWaitingActivities()
         }
         while !isWorking, appIsActive || ContinuedWork.shared.isHeld || overnightRun != nil,
-              !(overnightRun?.isSet ?? false), !LiveTranscriber.shared.isRecording,
+              !(overnightRun?.isSet ?? false), !LiveTranscriber.shared.isRecording, !personAsking,
               ModelManager.shared.isReady, HeatGovernor.shared.level != .paused {
             let tap = TapQueue.next(runnableTaps(tried: triedTaps))
             let id: Int64
