@@ -1100,7 +1100,7 @@ struct RecordingDetailView: View {
             let recording = String(localized: "Recording now. Ask again after you stop.")
             guard !LiveTranscriber.shared.liveRunning else { answer = recording; return }
             guard models.isReady else { answer = String(localized: "I'm still getting ready"); return }
-            guard !Heat.isTooHot(ProcessInfo.processInfo.thermalState) else {
+            guard !Heat.blocksPersonRun(ProcessInfo.processInfo.thermalState) else {
                 answer = String(localized: "The phone is too warm. Try again when it has cooled down."); return
             }
             // The person first: memory work stops for the answer. Other work still running: the busy line.

@@ -70,6 +70,11 @@ enum Heat {
         state == .serious || state == .critical
     }
 
+    /// Critical only: too warm for a run the person is waiting for (Ask, Ask this note, topic summary). At serious
+    /// the answer still runs, on the heat ladder's fewer threads: background work rests for heat, the person's
+    /// question does not (refusing at serious left Ask unusable for as long as notes kept the phone warm).
+    static func blocksPersonRun(_ state: ProcessInfo.ThermalState) -> Bool { state == .critical }
+
     /// Only critical cancels a piece or stage in the middle; the heat ladder (HeatLadder) otherwise only rests
     /// between pieces and stages (cancelling at serious threw away the same piece again and again).
     static func cancelsRun(_ state: ProcessInfo.ThermalState) -> Bool { state == .critical }

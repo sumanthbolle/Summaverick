@@ -632,7 +632,7 @@ struct AskView: View {
         // A note is being processed: the core is busy with it, so do not queue a question behind it.
         if pipeline.isBusy { return .busy }
         guard models.isReady else { return .needsModel }
-        if Heat.isTooHot(ProcessInfo.processInfo.thermalState) { return .tooWarm }
+        if Heat.blocksPersonRun(ProcessInfo.processInfo.thermalState) { return .tooWarm }
         return nil
     }
 
@@ -763,7 +763,7 @@ struct AskView: View {
         if LiveTranscriber.shared.liveRunning { notice = .recording; return }
         if pipeline.isBusy { notice = .busy; return }
         guard models.isReady else { notice = .needsModel; return }
-        if Heat.isTooHot(ProcessInfo.processInfo.thermalState) { notice = .tooWarm; return }
+        if Heat.blocksPersonRun(ProcessInfo.processInfo.thermalState) { notice = .tooWarm; return }
         switch AVAudioApplication.shared.recordPermission {
         case .granted:
             recorder.start(in: AudioRecorder.askVoiceDirectory)
