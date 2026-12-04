@@ -1074,6 +1074,9 @@ namespace {
 
 constexpr int kSummaryMaxOut = 600;
 constexpr int kGeneralMaxOut = 500;
+// Ask's material from the recordings, in bytes: the search block, and the whole block once passages and map lines join.
+constexpr size_t kAskSearchBytes = 3500;
+constexpr size_t kAskMaterialBytes = 5000;
 constexpr int kClassifyMaxOut = 3;
 
 // One question from the stored revision questions of recent notes, not yet asked in this chat (N10). "answer" is
@@ -1271,7 +1274,9 @@ char *sve_assistant_chat(sve_ctx *ctx, const char *messages_json, const char *la
 
         // A question about the recordings, or general knowledge.
         const std::string words = sve::chat_search_query(q, history);
-        sve::Relevant rel = sve::relevant(st, words, 6000, route.from, route.to);
+        // Material budgets (bytes) sized for speed on the phone: the answer's prefill reads all of it before the first
+        // word (8000 bytes plus history took ~35 s warm on the iPhone 16e). kAskMaterialBytes is the whole block.
+        sve::Relevant rel = sve::relevant(st, words, kAskSearchBytes, route.from, route.to);
         const auto flagged = [&](const std::string &t) { return sve::health_text(t, names); };
         // Whether a passage answers this question. A health question needs its health word in the passage ("bring it
         // down" does not answer "bring down a fever").
@@ -1312,10 +1317,10 @@ char *sve_assistant_chat(sve_ctx *ctx, const char *messages_json, const char *la
                 best_source = {{"note_id", p.note_id}, {"start_sec", p.start_sec}, {"title", p.title}};
             }
         }
-        sve::add_passages(rel, std::move(passages), words, names, 7000);
+        sve::add_passages(rel, std::move(passages), words, names, kAskSearchBytes + 1000);
         // The recordings' maps: what was decided, what depends on what, the latest recorded status.
         const json about = messages.back().is_object() && messages.back().contains("about") ? messages.back()["about"] : json();
-        const int plan_lines = add_claim_lines(st, rel, q, about, flagged, 8000);
+        const int plan_lines = add_claim_lines(st, rel, q, about, flagged, kAskMaterialBytes);
         if (plan_lines > 0 && best_hits == 0 && !rel.sources.empty()) {
             best_source = source_of(rel.sources[rel.sources.size() - (size_t)plan_lines]);
             best_text = piece_text(st, jint(best_source, "note_id", 0), jint(best_source, "start_sec", 0));
@@ -1364,7 +1369,7 @@ char *sve_assistant_chat(sve_ctx *ctx, const char *messages_json, const char *la
         // as "Draft a message asking him for an update"): it is about the newest recording.
         const bool compose = sve::is_compose_request(q);
         if (rel.sources.empty()) {
-            rel = sve::recent_relevant(st, 6000);
+            rel = sve::recent_relevant(st, kAskSearchBytes);
             sve::drop_flagged_facts(rel, names);
             for (const auto &src : rel.sources)
                 if (flagged(piece_text(st, jint(src, "note_id", 0), jint(src, "start_sec", 0)))) { rel = sve::Relevant(); rel.sources = json::array(); break; }
