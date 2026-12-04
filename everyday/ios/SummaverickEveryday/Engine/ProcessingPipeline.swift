@@ -339,6 +339,9 @@ final class ProcessingPipeline {
     private(set) var memoryWork = false { didSet { refreshExpiryOutcome() } }
     /// Set by the person's action (any thread reads it): the memory section in flight is cancelled, the run stops.
     @ObservationIgnored private let memoryStop = AtomicFlag()
+    /// Set while a question waits (holdForQuestion), any thread: the after-notes find, the check and the map stop
+    /// mid-call for it (each stays due and runs again later), as they have no boundary to step aside at.
+    @ObservationIgnored private let questionStop = AtomicFlag()
     /// Notes whose memory model call failed (-3) in this launch: backfills (in front and overnight) skip them, so one
     /// such note never holds up the others. Tried again at the next launch.
     @ObservationIgnored private var memoryFailed: Set<Int64> = []
@@ -658,6 +661,7 @@ final class ProcessingPipeline {
     /// Ask has a question for the model: note work makes way at its next boundary; memory work stops now.
     func holdForQuestion() {
         questionHolds += 1
+        questionStop.set(true)
         if memoryWork { memoryStop.set(true) }
         NSLog("[sve] a question waits: note work steps aside")
     }
@@ -666,6 +670,7 @@ final class ProcessingPipeline {
     func releaseQuestion() {
         questionHolds = max(0, questionHolds - 1)
         guard questionHolds == 0 else { return }
+        questionStop.set(false)
         NSLog("[sve] question done: note work carries on")
         if !isWorking && !resuming { Task { await self.resumeInterrupted() } }
     }
@@ -1756,7 +1761,7 @@ final class ProcessingPipeline {
     /// touches the notes; a stop or cut-off queues it again (find reminders), so it runs later by itself.
     private func extractAfterNotes(_ id: Int64, span: ClosedRange<Double>) async {
         let engine = CoreEngine.shared
-        let abort = self.abort
+        let abort = self.abort, questionStop = self.questionStop
         switch ExtractAfterNotes.action(alreadyExtracted: await engine.noteExtracted(id),
                                         recordingLive: LiveTranscriber.shared.liveRunning) {
         case .skip:
@@ -1777,13 +1782,13 @@ final class ProcessingPipeline {
             let started = Date()
             do {
                 let n = try await onBackend {
-                    try await engine.extract(noteID: id, shouldStop: { ContinuedWork.beat(); return abort.isSet || Self.critical })
+                    try await engine.extract(noteID: id, shouldStop: { ContinuedWork.beat(); return abort.isSet || Self.critical || questionStop.isSet })
                 }
                 NSLog("[sve] note %lld: extract after the notes added %d suggestions in %.0f s", id, n,
                       Date().timeIntervalSince(started))
             } catch {
                 NSLog("[sve] extract failed: %@", String(describing: error))
-                if ExtractAfterNotes.afterStop(stopped: abort.isSet, hot: Self.critical) { requeueFindReminders(id) }
+                if ExtractAfterNotes.afterStop(stopped: abort.isSet || questionStop.isSet, hot: Self.critical) { requeueFindReminders(id) }
             }
             NotificationCenter.default.post(name: .assistantChanged, object: nil)
             ContinuedWork.shared.update(afterNotes: span.upperBound)
@@ -1795,7 +1800,7 @@ final class ProcessingPipeline {
     /// to the activity log. A stop, a hot phone or a failure never touches the notes; nothing is marked then.
     private func checkNote(_ id: Int64) async {
         let engine = CoreEngine.shared
-        let abort = self.abort
+        let abort = self.abort, questionStop = self.questionStop
         guard !abort.isSet, !Self.critical, await quietHeatGate({ abort.isSet }) else {
             ActivityLog.log("check_skipped", note: id, ["why": abort.isSet ? "stopped" : "hot", "pending": true])
             return
@@ -1805,7 +1810,7 @@ final class ProcessingPipeline {
         ActivityLog.log("check_start", note: id)
         do {
             let report = try await onBackend {
-                try await engine.verifyNote(noteID: id, shouldStop: { ContinuedWork.beat(); return abort.isSet || Self.critical })
+                try await engine.verifyNote(noteID: id, shouldStop: { ContinuedWork.beat(); return abort.isSet || Self.critical || questionStop.isSet })
             }
             for e in report.events ?? [] {
                 var fields: [String: Any] = ["part": e.part, "check": e.check, "action": e.action, "attempt": e.attempt,
@@ -1864,7 +1869,7 @@ final class ProcessingPipeline {
     /// because someone opened the map.
     private func mapNote(_ id: Int64) async {
         let engine = CoreEngine.shared
-        let abort = self.abort
+        let abort = self.abort, questionStop = self.questionStop
         guard !abort.isSet, !Self.critical, await quietHeatGate({ abort.isSet }) else {
             ActivityLog.log("map_skipped", note: id, ["why": abort.isSet ? "stopped" : "hot", "pending": true])
             return
@@ -1874,7 +1879,7 @@ final class ProcessingPipeline {
         ActivityLog.log("map_start", note: id)
         do {
             let r = try await onBackend {
-                try await engine.buildClaims(noteID: id, shouldStop: { ContinuedWork.beat(); return abort.isSet || Self.critical })
+                try await engine.buildClaims(noteID: id, shouldStop: { ContinuedWork.beat(); return abort.isSet || Self.critical || questionStop.isSet })
             }
             ActivityLog.log("map_end", note: id, ["mode": r.mode, "ok": r.ok, "stale": r.stale, "cancelled": r.cancelled,
                                                   "shown": r.shown, "unchecked": r.unchecked, "judge_calls": r.judgeCalls,

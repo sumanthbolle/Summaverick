@@ -1337,8 +1337,13 @@ char *sve_assistant_chat(sve_ctx *ctx, const char *messages_json, const char *la
             if (quoted.empty()) return nothing();
             return result(ask_result(quoted, sources_of(hits), false, true), "medicine");
         }
-        if (!scores && !health_q && has_model) {
-            // Nothing scores: a tiny call says whether the recordings could answer it. Model not ready: recordings.
+        // A tiny call says whether the recordings could answer it, also when some words match them: with many
+        // recordings nearly every question shares a word with one, and general questions ("Explain compound
+        // interest") were answered from the recordings only. Not for a question about a map item ("about") or a
+        // request to write something from the conversation (compose): those are about the recordings. Model not
+        // ready: recordings.
+        const bool about_item = about.is_object() && !about.empty();
+        if (!health_q && has_model && !about_item && !sve::is_compose_request(q)) {
             const std::string prompt = sve::classify_prompt(q);
             std::string reply;
             bool ok = false;
@@ -1352,7 +1357,8 @@ char *sve_assistant_chat(sve_ctx *ctx, const char *messages_json, const char *la
             const char route_to = ok ? sve::classify_route(reply) : 'R';
             sve_logf(0, "ask route: %c", route_to);   // the phone test reads this
             if (route_to == 'G') return general();
-            if (route_to == 'H') return result(ask_result(sve::health_only_text(lang), json::array(), true, false), "health");
+            // H only when nothing scores: a health question their recordings match is answered from them as before.
+            if (route_to == 'H' && !scores) return result(ask_result(sve::health_only_text(lang), json::array(), true, false), "health");
         }
         // Nothing matches the words of a question that names no topic ("What do I need to do?", or a follow-up such
         // as "Draft a message asking him for an update"): it is about the newest recording.
