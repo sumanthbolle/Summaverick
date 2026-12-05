@@ -183,7 +183,7 @@ struct RootView: View {
             router.tab = .today
             router.importURL = url
         }
-        .onAppear { handlePendingRoute(); showConsentAskedByShortcut() }
+        .onAppear { handlePendingRoute(); showConsentAskedByShortcut(); openScreenshotRoute() }
         // A shortcut asked to record before the reminder was acknowledged, and the app came to the front for it.
         .onChange(of: recording.consentRequestedAt) { _, _ in showConsentAskedByShortcut() }
         .onChange(of: scenePhase) { _, _ in showConsentAskedByShortcut() }
@@ -244,6 +244,23 @@ struct RootView: View {
     /// Presentations are sequenced, never swapped in one update: if RootView's own sheet or alert is up,
     /// it is closed first and the route is handled when it has gone (sheet onDismiss / onChange). While
     /// a child screen's own sheet, alert or recorder is open (PresentationGate), the route is kept.
+    /// Debug builds only: `-SVEShot today|ask|deepDive|note:<id>` at launch opens that screen (App Store screenshots
+    /// taken in the simulator on demo data). Release builds ignore it.
+    private func openScreenshotRoute() {
+        #if DEBUG
+        guard let shot = UserDefaults.standard.string(forKey: "SVEShot") else { return }
+        switch shot {
+        case "ask": router.tab = .ask
+        case "deepDive": router.tab = .deepDive
+        default:
+            router.tab = .today
+            if shot.hasPrefix("note:"), let id = Int64(shot.dropFirst(5)) {
+                Task { try? await Task.sleep(for: .seconds(1)); router.openNote = (id, nil) }
+            }
+        }
+        #endif
+    }
+
     private func handlePendingRoute() {
         guard !lock.isLocked, !showRecorder, !showConsent, gate.open.isEmpty,
               let route = scheduler.pendingRoute else { return }
