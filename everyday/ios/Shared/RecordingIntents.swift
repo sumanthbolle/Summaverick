@@ -19,7 +19,7 @@ import UserNotifications
 /// control's kind.
 enum RecordControlState {
     static let kind = "com.summaverick.everyday.record"
-    static let appGroup = "group.com.summaverick.everyday"
+    static let appGroup = "group.com.summaverick"   // the app group of the current team (the old team keeps group.com.summaverick.everyday)
     private static let key = "recording.isRecording"
     private static var defaults: UserDefaults? { UserDefaults(suiteName: appGroup) }
 
