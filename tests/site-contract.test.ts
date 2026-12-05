@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -375,6 +375,31 @@ describe("Homepage public contract", () => {
     }
   });
 
+  it("links to the company LinkedIn profile from every Company footer", () => {
+    const url = "https://www.linkedin.com/company/summaverick/";
+    expect(JSON.parse(text("brand.config.json")).linkedinHref).toBe(url);
+
+    const articles = readdirSync(resolve(root, "public/article"))
+      .filter((name) => name.endsWith(".html"))
+      .map((name) => `public/article/${name}`);
+    for (const page of [
+      "public/index.html",
+      "public/research.html",
+      "public/learn.html",
+      "public/everyday/privacy.html",
+      "public/everyday/support.html",
+      ...articles,
+    ]) {
+      const companyLinks = text(page).match(/<footer\b[\s\S]*?<p class="footer-head">Company<\/p>\s*<ul>([\s\S]*?)<\/ul>/)?.[1];
+      expect(companyLinks, page).toContain(`<a href="${url}" data-brand="linkedin">LinkedIn</a>`);
+      expect(companyLinks?.match(/data-brand="linkedin"/g), page).toHaveLength(1);
+    }
+
+    expect(text("public/ask-summaverick.html")).toContain(
+      'built by <a href="https://www.linkedin.com/in/sumanthbolle/"'
+    );
+  });
+
   it("names the registered entity without overstating it", () => {
     const home = text("public/index.html");
 
@@ -394,6 +419,7 @@ describe("Homepage public contract", () => {
     );
     expect(ld.name).toBe("Summaverick Group");
     expect(ld.legalName).toBe("SUMMAVERICK LLP");
+    expect(ld.sameAs).toContain(JSON.parse(text("brand.config.json")).linkedinHref);
     expect(ld.identifier.name).toBe("LLPIN");
     expect(ld.address.streetAddress).toBeUndefined();
     expect(ld["@type"]).toBe("Organization");
