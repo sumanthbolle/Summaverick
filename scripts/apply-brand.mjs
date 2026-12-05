@@ -8,8 +8,7 @@
  *   2. Points every contact call-to-action at config.contactHref (mailto),
  *      tagging it data-brand="contact" so the next email change is one line.
  *      A link's own query string (e.g. a pre-filled ?subject=) is kept.
- *   3. Points every "Meet our CEO" link (data-brand="ceo") at config.ceoHref.
- *   4. Adds or updates the LinkedIn link in Company footers and in the
+ *   3. Updates the company LinkedIn links (data-brand="linkedin") and the
  *      homepage's organization metadata.
  *
  * Page prose, layout and copy are left untouched.
@@ -24,7 +23,6 @@ const cfg = JSON.parse(readFileSync(resolve(root, "brand.config.json"), "utf8"))
 const publicDir = resolve(root, "public");
 
 const mailto = cfg.contactHref;
-const ceoMailto = cfg.ceoHref;
 const linkedin = cfg.linkedinHref;
 const markSrc = cfg.assets.markPng;
 const navSize = cfg.marks.navSize;
@@ -54,7 +52,6 @@ function walk(dir) {
 let filesChanged = 0;
 let marks = 0;
 let contacts = 0;
-let ceoLinks = 0;
 let linkedinLinks = 0;
 
 for (const file of walk(publicDir)) {
@@ -73,22 +70,10 @@ for (const file of walk(publicDir)) {
   );
   contacts += (html.match(/data-brand="contact"/g) || []).length;
 
-  // 3) The CEO's address, kept apart from the general contact link.
+  // 3) The company profile is separate from the author's LinkedIn attribution.
   html = html.replace(
-    /href="mailto:[^"]*" data-brand="ceo"/g,
-    `href="${ceoMailto}" data-brand="ceo"`
-  );
-  ceoLinks += (html.match(/data-brand="ceo"/g) || []).length;
-
-  // 4) The company profile is separate from the author's LinkedIn attribution.
-  html = html.replace(
-    /(<li><a href="\/?#about">Company information<\/a><\/li>)(?:\s*<li><a href="[^"]*" data-brand="linkedin">LinkedIn<\/a><\/li>)?(\s*<\/ul>)/g,
-    (_match, companyInfo, listEnd) => {
-      linkedinLinks++;
-      const newline = listEnd.match(/^\n[ \t]*/);
-      const separator = newline ? `${newline[0]}  ` : "";
-      return `${companyInfo}${separator}<li><a href="${linkedin}" data-brand="linkedin">LinkedIn</a></li>${listEnd}`;
-    }
+    /href="[^"]*" data-brand="linkedin"/g,
+    () => (linkedinLinks++, `href="${linkedin}" data-brand="linkedin"`)
   );
   if (file === join(publicDir, "index.html")) {
     html = html.replace(
@@ -104,5 +89,5 @@ for (const file of walk(publicDir)) {
 }
 
 console.log(
-  `apply-brand: ${filesChanged} files changed · ${marks} marks → <img> · ${contacts} contact links at ${mailto} · ${ceoLinks} CEO links at ${ceoMailto} · ${linkedinLinks} LinkedIn links at ${linkedin}`
+  `apply-brand: ${filesChanged} files changed · ${marks} marks → <img> · ${contacts} contact links at ${mailto} · ${linkedinLinks} LinkedIn links at ${linkedin}`
 );
