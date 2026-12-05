@@ -1139,32 +1139,6 @@ body[data-nav-open] { overflow: hidden; }
   border-radius: var(--radius-lg);
 }
 
-.company-facts {
-  margin-top: var(--space-7);
-  padding-top: var(--space-5);
-  border-top: 1px solid var(--c-ink-line);
-}
-.company-facts h3 {
-  margin: 0 0 var(--space-4);
-  color: var(--c-on-ink);
-  font-size: var(--step-0);
-  font-weight: var(--weight-medium);
-  letter-spacing: var(--tracking-snug);
-}
-.company-facts dl { display: grid; gap: var(--space-3); margin: 0; }
-.company-facts dl > div {
-  display: grid;
-  grid-template-columns: minmax(0, 14rem) minmax(0, 1fr);
-  gap: var(--space-3);
-}
-.company-facts dt { color: var(--c-on-ink-mute); font-size: var(--step--1); }
-.company-facts dd { margin: 0; color: var(--c-on-ink); font-size: var(--step--1); }
-.company-facts__source {
-  margin-top: var(--space-5) !important;
-  color: var(--c-on-ink-mute) !important;
-  font-size: var(--step--1);
-}
-
 /* ---- Breakpoints ------------------------------------------------------- */
 @media (max-width: 960px) {
   .offers__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1188,7 +1162,6 @@ body[data-nav-open] { overflow: hidden; }
 @media (max-width: 560px) {
   .studio-actions .btn { width: 100%; }
   .btn-sm { min-height: var(--tap); }
-  .company-facts dl > div { grid-template-columns: 1fr; gap: 2px; }
 }
 
 /* ======================================================================== *

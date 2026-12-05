@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -375,17 +375,46 @@ describe("Homepage public contract", () => {
     }
   });
 
-  it("names the registered entity without overstating it", () => {
+  it("keeps every Company footer focused on the company and ways to contact it", () => {
+    const url = "https://www.linkedin.com/company/summaverick/";
+    expect(JSON.parse(text("brand.config.json")).linkedinHref).toBe(url);
+
+    const articles = readdirSync(resolve(root, "public/article"))
+      .filter((name) => name.endsWith(".html"))
+      .map((name) => `public/article/${name}`);
+    for (const page of [
+      "public/index.html",
+      "public/research.html",
+      "public/learn.html",
+      "public/everyday/privacy.html",
+      "public/everyday/support.html",
+      ...articles,
+    ]) {
+      const footer = text(page).match(/<footer\b[\s\S]*?<\/footer>/)?.[0];
+      const companyLinks = footer?.match(/<p class="footer-head">Company<\/p>\s*<ul>([\s\S]*?)<\/ul>/)?.[1];
+      expect(companyLinks, page).toContain(`<a href="${url}" data-brand="linkedin">LinkedIn</a>`);
+      expect(companyLinks?.match(/data-brand="linkedin"/g), page).toHaveLength(1);
+      expect(companyLinks, page).toMatch(/href="\/?#about">About Summaverick<\/a>/);
+      expect(companyLinks, page).toContain('href="mailto:hello@summaverick.com"');
+      expect(footer, page).toMatch(/© <span data-year>\d{4}<\/span> SUMMAVERICK LLP\.<\/p>/);
+      expect(footer, page).not.toMatch(/LLPIN|ADC-1832|ceo@summaverick\.com|Meet our CEO/i);
+    }
+
+    expect(text("public/ask-summaverick.html")).toContain(
+      'built by <a href="https://www.linkedin.com/in/sumanthbolle/"'
+    );
+  });
+
+  it("presents the studio in About and keeps registration details out of the homepage", () => {
     const home = text("public/index.html");
 
-    // Brand and legal operator stay distinguishable.
-    expect(home).toContain("Summaverick Group is the public-facing brand of SUMMAVERICK LLP");
-    expect(home).toContain("© <span data-year>2026</span> SUMMAVERICK LLP. Summaverick Group · LLPIN ADC-1832.");
-    expect(home).toContain("ADC-1832");
-    expect(home).toContain("14 September 2026");
-    expect(home).toContain("Company details are based on the LLP agreement dated 14 September 2026.");
+    const about = home.match(/<section\b[^>]*id="about"[\s\S]*?<\/section>/)?.[0];
+    expect(about).toContain("About Summaverick");
+    expect(about).toContain("Summaverick is a software studio");
+    expect(about).toContain('href="#contact-form">Talk to our team</a>');
+    expect(home).not.toMatch(/LLPIN|ADC-1832|LLP agreement|14 September 2026|Telangana|ceo@summaverick\.com|Meet our CEO/i);
 
-    // Structured data carries the same two names and no invented identifiers.
+    // Keep the company identity in structured data without publishing the filing details.
     const ld = JSON.parse(
       home.slice(
         home.indexOf("{", home.indexOf('type="application/ld+json"')),
@@ -394,12 +423,12 @@ describe("Homepage public contract", () => {
     );
     expect(ld.name).toBe("Summaverick Group");
     expect(ld.legalName).toBe("SUMMAVERICK LLP");
-    expect(ld.identifier.name).toBe("LLPIN");
-    expect(ld.address.streetAddress).toBeUndefined();
+    expect(ld.sameAs).toContain(JSON.parse(text("brand.config.json")).linkedinHref);
+    expect(ld.identifier).toBeUndefined();
+    expect(ld.address).toBeUndefined();
+    expect(ld.foundingDate).toBeUndefined();
     expect(ld["@type"]).toBe("Organization");
 
-    // The June concept keeps its own date, and nothing backdates the LLP.
-    expect(home).toContain("Our early hackathon concept");
     for (const claim of ["government-verified", "certificate of incorporation", "GSTIN", "CIN", "PAN"]) {
       expect(home, claim).not.toMatch(new RegExp(`\\b${claim}\\b`, "i"));
     }
