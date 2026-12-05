@@ -209,6 +209,16 @@ describe("Homepage public contract", () => {
     expect(text("public/sitemap.xml")).toContain("https://summaverick.com/everyday/privacy");
   });
 
+  it("publishes the Everyday support page App Store Connect links to", () => {
+    // App Store Connect's Support URL: https://summaverick.com/everyday/support (required for review).
+    const page = text("public/everyday/support.html");
+    expect(page).toContain('<link rel="canonical" href="https://summaverick.com/everyday/support" />');
+    for (const topic of ["mailto:hello@summaverick.com", "6 GB", "5.5 GB", "Delete everything", "/everyday/privacy"]) {
+      expect(page, topic).toContain(topic);
+    }
+    expect(text("public/sitemap.xml")).toContain("https://summaverick.com/everyday/support");
+  });
+
   it("takes visitors from the introduction directly to the RAG offer", () => {
     const home = text("public/index.html");
     const sections = [...home.matchAll(/<section\b[^>]*\bid="([^"]+)"/g)].map(match => match[1]);
