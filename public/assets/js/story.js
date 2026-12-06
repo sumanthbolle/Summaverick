@@ -13,10 +13,10 @@ import { $ } from "./lib/dom.js";
 // Each story and its colour (a .text-spectrum variant; "" is the default aurora).
 let STORIES = [
   { t: "turns a 50-minute lecture into revision notes.", c: "cyan" },
-  { t: "answers “what did Ravi promise?” from your meeting.", c: "warm" },
-  { t: "keeps your diary on your iPhone, and only there.", c: "emerald" },
+  { t: "answers “what did Ravi promise?” from your meeting.", c: "rose" },
+  { t: "keeps your diary on your iPhone, and only there.", c: "lime" },
   { t: "runs governed agents across your enterprise systems.", c: "" },
-  { t: "remembers the reminder you said out loud on Tuesday.", c: "warm" },
+  { t: "remembers the reminder you said out loud on Tuesday.", c: "rose" },
   { t: "connects your data without moving it.", c: "cyan" },
 ];
 
