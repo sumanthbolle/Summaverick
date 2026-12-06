@@ -20,6 +20,16 @@ import { runScheduled } from "./scheduled";
 /** Pretty paths → static HTML files in /public. */
 const PAGES: Record<string, string> = {
   "/": "/index.html",
+  "/products": "/products.html",
+  "/products/everyday": "/everyday.html",
+  "/enterprise": "/enterprise.html",
+  "/technology": "/technology.html",
+  "/technology/connectors": "/technology.html",
+  "/company": "/company.html",
+  "/contact": "/contact.html",
+  "/insights": "/insights.html",
+  "/privacy": "/privacy.html",
+  "/terms": "/terms.html",
   "/ask": "/ask.html",
   "/ask-summaverick": "/ask.html",
   "/quiz": "/quiz.html",
