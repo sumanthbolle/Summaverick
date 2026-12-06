@@ -1,0 +1,156 @@
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const file = (path: string) => readFileSync(resolve(root, path));
+const text = (path: string) => file(path).toString("utf8");
+const optionalText = (path: string) =>
+  existsSync(resolve(root, path)) ? text(path) : "";
+const sha256 = (path: string) =>
+  createHash("sha256").update(file(path)).digest("hex");
+
+const corporatePages = [
+  ["/products", "public/products.html"],
+  ["/products/everyday", "public/everyday.html"],
+  ["/enterprise", "public/enterprise.html"],
+  ["/technology", "public/technology.html"],
+  ["/company", "public/company.html"],
+  ["/contact", "public/contact.html"],
+  ["/insights", "public/insights.html"],
+  ["/privacy", "public/privacy.html"],
+  ["/terms", "public/terms.html"],
+] as const;
+
+describe("brand lock", () => {
+  it("keeps every approved Summaverick logo file byte-for-byte unchanged", () => {
+    expect(sha256("public/assets/img/summaverick-logo.png")).toBe(
+      "011c8fc173df283f480a2cbfa9800ad351b53074e33e3fb999e6ce117175657c",
+    );
+    expect(sha256("public/assets/img/summaverick-logo.webp")).toBe(
+      "a495dadde71deb7476541f43e7806906cfa026bd79c80b95a77f8c841500db8c",
+    );
+    expect(sha256("public/assets/img/summaverick-mark.png")).toBe(
+      "74ac92a4b90b9b99eb6cfb8f79329ae78398d21188ebab79f275e17522620455",
+    );
+    expect(sha256("public/assets/img/summaverick-mark.webp")).toBe(
+      "11c73c4271784569afa5ca1ebcb91aee5ca02116594eaa4378af58481e437c4a",
+    );
+  });
+});
+
+describe("corporate content", () => {
+  it("opens with the approved, immediately readable company proposition", () => {
+    const home = text("public/index.html");
+    expect(home).toContain("SUMMAVERICK / INTELLIGENT SYSTEMS");
+    expect(home).toContain(
+      "Intelligence for everyday life and enterprise work.",
+    );
+    expect(home).toContain(
+      "We build AI products and connected systems that help people understand information, make better decisions and get meaningful work done.",
+    );
+    expect(home.match(/<h1\b/g) ?? []).toHaveLength(1);
+    expect(home).toContain('href="/products"');
+    expect(home).toContain('href="/enterprise"');
+  });
+
+  it("keeps experimental research out of the corporate header", () => {
+    const home = text("public/index.html");
+    const header = home.match(/<header\b[\s\S]*?<\/header>/)?.[0] ?? "";
+    expect(header).toContain("Products");
+    expect(header).toContain("Enterprise");
+    expect(header).toContain("Technology");
+    expect(header).toContain("Company");
+    expect(header).not.toMatch(/href="\/(?:ask|research)"/);
+  });
+});
+
+describe("corporate routes", () => {
+  it.each(corporatePages)("serves %s from %s", (route, page) => {
+    expect(existsSync(resolve(root, page)), `${page} should exist`).toBe(true);
+    expect(text("src/index.ts")).toContain(`"${route}":`);
+  });
+
+  it("preserves every legacy application route", () => {
+    const worker = text("src/index.ts");
+    for (const route of [
+      "/ask",
+      "/quiz",
+      "/research",
+      "/learn",
+      "/interviews",
+      "/search",
+      "/flights",
+      "/metals",
+      "/upsc",
+      "/advocate",
+      "/signin",
+      "/tools",
+    ]) {
+      expect(worker).toContain(`"${route}":`);
+    }
+  });
+});
+
+describe("visual system", () => {
+  it("exposes the approved semantic aliases and safe motion fallbacks", () => {
+    const tokens = text("public/assets/css/tokens.css");
+    const site = text("public/assets/css/site.css");
+    for (const token of [
+      "--brand-primary",
+      "--brand-secondary",
+      "--brand-gradient",
+      "--canvas",
+      "--surface",
+      "--text",
+      "--muted",
+      "--border",
+      "--focus",
+      "--light-cyan",
+      "--light-magenta",
+      "--spectral-gradient",
+      "--motion-fast",
+      "--motion-reveal",
+    ]) {
+      expect(tokens).toContain(token);
+    }
+    expect(site).toContain("@media (prefers-reduced-motion: reduce)");
+    expect(site).toContain(".corporate-hero");
+    expect(site).toContain(".architecture-flow");
+  });
+});
+
+describe("discovery controls", () => {
+  it("keeps experimental agents out of search indexing", () => {
+    for (const page of ["public/ask.html", "public/research.html"]) {
+      expect(text(page)).toMatch(
+        /<meta\s+name="robots"\s+content="noindex,\s*nofollow"/,
+      );
+    }
+  });
+
+  it("publishes explicit robots and canonical sitemap files", () => {
+    expect(optionalText("public/robots.txt")).toContain(
+      "Sitemap: https://summaverick.com/sitemap.xml",
+    );
+    const sitemap = optionalText("public/sitemap.xml");
+    expect(sitemap).toContain("https://summaverick.com/products/everyday");
+    expect(sitemap).not.toContain("https://summaverick.com/ask");
+    expect(sitemap).not.toContain("https://summaverick.com/research");
+  });
+});
+
+describe("motion safety", () => {
+  it("ships local progressive-enhancement modules without a CDN dependency", () => {
+    expect(existsSync(resolve(root, "public/assets/js/corporate.js"))).toBe(true);
+    expect(existsSync(resolve(root, "public/assets/js/hero-scene.js"))).toBe(true);
+    expect(
+      existsSync(resolve(root, "public/assets/vendor/three.module.min.js")),
+    ).toBe(true);
+    expect(text("public/index.html")).not.toMatch(
+      /(?:cdn\.jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com)/,
+    );
+  });
+});
