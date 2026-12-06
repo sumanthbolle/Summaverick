@@ -3175,21 +3175,21 @@ a.src-card__link:hover { border-color: var(--c-line-strong); }
 
 /* Corporate pages share this legacy stylesheet with the existing tools.
    Keep their chrome authoritative after the compatibility rules above. */
-.corporate-page .corporate-nav {
+:is(.corporate-page, .site-chrome) .corporate-nav {
   min-height: 72px;
   padding: .5rem clamp(1.25rem, 3vw, 3rem);
   background: color-mix(in srgb, var(--corp-glass) 76%, transparent);
   border-bottom-color: color-mix(in srgb, var(--corp-ink) 10%, transparent);
 }
-.corporate-page .corporate-nav[data-scrolled="true"] { background: color-mix(in srgb, var(--corp-glass) 94%, transparent); }
-.corporate-page .nav-panel {
+:is(.corporate-page, .site-chrome) .corporate-nav[data-scrolled="true"] { background: color-mix(in srgb, var(--corp-glass) 94%, transparent); }
+:is(.corporate-page, .site-chrome) .nav-panel {
   inset: 72px 0 0;
   padding: 1rem 1.25rem 1.5rem;
   background: color-mix(in srgb, var(--corp-glass) 98%, transparent);
   border-top-color: var(--border);
 }
-.corporate-page .nav-panel nav { max-width: none; gap: 0; padding: 0; }
-.corporate-page .nav-panel a {
+:is(.corporate-page, .site-chrome) .nav-panel nav { max-width: none; gap: 0; padding: 0; }
+:is(.corporate-page, .site-chrome) .nav-panel a {
   display: flex;
   min-height: 52px;
   padding: 0 .25rem;
@@ -3200,7 +3200,7 @@ a.src-card__link:hover { border-color: var(--c-line-strong); }
 .corporate-page .corporate-footer { padding: 4rem 0 1.5rem; }
 
 @media (max-width: 440px) {
-  .corporate-page .corporate-nav { padding-inline: 1rem; }
+  :is(.corporate-page, .site-chrome) .corporate-nav { padding-inline: 1rem; }
 }
 
 /* ---- Homepage stories and ambient motion ------------------------------

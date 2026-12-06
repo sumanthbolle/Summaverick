@@ -682,3 +682,44 @@ describe("plain, finished copy", () => {
     }
   });
 });
+
+describe("one header everywhere", () => {
+  const primary = ["/products", "/enterprise", "/technology", "/company", "/ask-summaverick"];
+  const primaryNav = (html: string) =>
+    [...(html.match(/<nav class="nav-links" aria-label="Primary">([\s\S]*?)<\/nav>/)?.[1] ?? "").matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
+
+  it("gives the corporate, library, research, Everyday and 404 pages the same header", () => {
+    const articles = readdirSync(resolve(root, "public/article")).filter((n) => n.endsWith(".html")).map((n) => `public/article/${n}`);
+    const pages = ["index", "products", "everyday", "enterprise", "technology", "company", "contact", "insights", "privacy", "terms", "404", "research", "learn"]
+      .map((p) => `public/${p}.html`)
+      .concat(["public/everyday/privacy.html", "public/everyday/support.html"], articles);
+    for (const page of pages) {
+      const html = text(page);
+      expect(html, page).toContain('<header class="nav corporate-nav" id="nav">');
+      expect(primaryNav(html), page).toEqual(primary);
+      expect(html, page).toContain('id="theme-toggle"');
+      expect(html, page).not.toContain('id="tabbar"');
+      expect(html, page).not.toMatch(/>(?:What we build|Build with us|Resources)<\/a>\s*(?:<\/nav>|<a)/);
+    }
+    expect(text("scripts/build-library.mjs")).toContain('<header class="nav corporate-nav" id="nav">');
+  });
+
+  it("keeps Meet Summaverick's app bar to the site links, one appearance toggle and its chat controls", () => {
+    const html = text("public/ask-summaverick.html");
+    expect(html).not.toContain('<html lang="en" data-theme="dark">');
+    expect(html).toContain('localStorage.getItem("sv-theme")');
+    expect(html).not.toMatch(/<button class="theme-btn[^"]*" type="button" data-theme=/);
+    expect(html).not.toContain("data-nav-drop");
+    expect(html).not.toContain("data-site-mobile-menu");
+    expect(html).not.toContain('src="/assets/ask-summaverick/summaverick-logo.png"');
+    expect(html).toContain('id="themeFlip"');
+    for (const href of primary) expect(html, href).toContain(`href="${href}"`);
+    expect(html).toContain('id="newChatBtn"');
+  });
+
+  it("draws no bottom tab bar from app.js", () => {
+    const app = text("public/assets/app.js");
+    expect(app).toContain("if (tabbar) tabbar.remove();");
+    expect(app).not.toContain('tabbar.className = "tabbar"');
+  });
+});
