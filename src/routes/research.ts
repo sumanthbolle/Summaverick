@@ -22,7 +22,17 @@ import type { Ctx, Env, RouteDef, RouteMaker } from "../types";
 import { badRequest, json, newId, nowMs, notFound, ok, readJson, serverError } from "../lib/json";
 import { rateLimit, clientKey } from "../lib/ratelimit";
 import { createSseStream } from "../lib/sse";
-import { runResearchPipeline } from "../domain/research";
+import {
+  getEvalScores,
+  runResearchPipeline,
+  researchAnswerMode,
+  authenticateHistory,
+  normalizeHistory,
+  retrievalQueryFor,
+  signAnswer,
+  type ChatTurn,
+  type ResearchRetrieved,
+} from "../domain/research";
 import { classifyServiceNowIntent } from "../domain/research/retrieval/query-classifier";
 import { expandServiceNowQuery } from "../domain/research/retrieval/query-expander";
 import { scanForPromptInjection } from "../domain/research/security/prompt-injection";
@@ -86,21 +96,24 @@ function rateLimited(resetAt: number): Response {
   );
 }
 
-async function readQuery(req: Request, ctx: Ctx): Promise<{ query?: string; err?: Response }> {
-  const body = await readJson<{ query?: unknown }>(req);
+async function readQuery(
+  req: Request,
+  ctx: Ctx
+): Promise<{ query?: string; history?: ChatTurn[]; err?: Response }> {
+  const body = await readJson<{ query?: unknown; history?: unknown }>(req);
   const raw =
     typeof body?.query === "string" ? body.query : ctx.url.searchParams.get("q") ?? "";
   const query = raw.trim();
   if (!query) return { err: badRequest("a non-empty `query` string is required") };
   if (query.length > MAX_QUERY) return { err: badRequest(`query is too long (max ${MAX_QUERY} chars)`) };
-  return { query };
+  return { query, history: normalizeHistory(body?.history) };
 }
 
 export function researchRoutes(route: RouteMaker): RouteDef[] {
   return [
     // ---- Streamed live trace -------------------------------------------
     route("POST", "/api/research/stream", async (req, ctx: Ctx) => {
-      const { query, err } = await readQuery(req, ctx);
+      const { query, history: submitted = [], err } = await readQuery(req, ctx);
       if (err) return err;
 
       const key = clientKey(req, ctx.session.deviceId);
@@ -110,21 +123,27 @@ export function researchRoutes(route: RouteMaker): RouteDef[] {
       if (!burst.allowed) return rateLimited(burst.resetAt);
 
       const q = query!;
+      // What the model reads as its own earlier answers must be answers this
+      // server wrote; the client only echoes them back (see conversation.ts).
+      const history = await authenticateHistory(submitted, ctx.env.SESSION_SECRET);
+      // Follow-ups are searched with the question they follow; the reader's
+      // own words are what the model answers and what the run records.
+      const searchText = retrievalQueryFor(q, history);
       const started = nowMs();
       const id = newId("run");
       const sse = createSseStream();
 
       const pump = (async () => {
         try {
-          await sse.send("stage", { key: "accepted", label: "request accepted", detail: `run ${id}`, kind: "ok" });
+          await sse.send("stage", { key: "accepted", label: "request accepted", detail: `run ${id.replace(/^run_/, "").slice(0, 8)}`, kind: "ok" });
 
-          const cls = classifyServiceNowIntent(q);
+          const cls = classifyServiceNowIntent(searchText);
           await sse.send("stage", {
             key: "classify", label: "classify",
             detail: `intent → ${cls.intent} · confidence ${cls.confidence}`, kind: "ok",
           });
 
-          const expansions = expandServiceNowQuery(q);
+          const expansions = expandServiceNowQuery(searchText);
           await sse.send("stage", {
             key: "expand", label: "expand",
             detail: `+${Math.max(0, expansions.length - 1)} query variants`, kind: "ok",
@@ -149,19 +168,15 @@ export function researchRoutes(route: RouteMaker): RouteDef[] {
           }
           await sse.send("stage", { key: "injection", label: "injection check", detail: "clean", kind: "ok" });
 
-          await sse.send("stage", { key: "retrieve", label: "retrieve", detail: "consulting the retrieval layers…", kind: "active" });
+          await sse.send("stage", { key: "retrieve", label: "retrieve", detail: "SDK reference · product docs · instance if enabled", kind: "active" });
 
-          const result = await runResearchPipeline({
-            query: q,
-            env: ctx.env as unknown as Record<string, string | undefined>,
-            perplexityApiKey: ctx.env.PERPLEXITY_API_KEY,
-          });
-          const t = result.trace;
-
-          if (t.routed) {
-            const totalCandidates = t.layers.reduce((n, l) => n + l.candidateCount, 0);
-            for (const layer of t.layers) {
-              const locked = layer.sourceType === "live_instance" && !t.security.liveInstanceEnabled;
+          // Layers, ranking and verification are shown as soon as retrieval is
+          // done, with the sources, so the reader can open them while the answer
+          // is still being written.
+          const onRetrieved = async (r: ResearchRetrieved) => {
+            const totalCandidates = r.layers.reduce((n, l) => n + l.candidateCount, 0);
+            for (const layer of r.layers) {
+              const locked = layer.sourceType === "live_instance" && !r.liveInstanceEnabled;
               if (!layer.planned && layer.candidateCount === 0 && !locked) continue;
               await sse.send("stage", {
                 key: "layer", label: layer.layer,
@@ -173,28 +188,57 @@ export function researchRoutes(route: RouteMaker): RouteDef[] {
             }
             await sse.send("stage", {
               key: "dedup", label: "dedup + rank",
-              detail: `${t.candidateDocumentCount} ranked of ${totalCandidates} candidate(s)`, kind: "ok",
+              detail: `${r.candidateDocumentCount} ranked of ${totalCandidates} candidate(s)`, kind: "ok",
             });
-            if (t.verification) {
-              const v = t.verification;
+            if (r.verification) {
+              const v = r.verification;
               await sse.send("stage", {
-                key: "verify", label: "verify",
+                key: "verify", label: "evidence gate",
                 detail: `${v.citationCount} citation(s) · ${v.unsupportedClaimCount} unsupported claim(s)`,
                 kind: v.ok ? "ok" : "block",
               });
             }
-          } else {
+            await sse.send("sources", { sources: r.sources, composing: r.composing });
+            if (r.composing) {
+              await sse.send("stage", {
+                key: "compose", label: "write answer",
+                detail: `from ${r.sources.length} source(s), citing each by number`, kind: "active",
+              });
+            }
+          };
+
+          const result = await runResearchPipeline({
+            query: searchText,
+            question: q,
+            history,
+            env: ctx.env as unknown as Record<string, string | undefined>,
+            perplexityApiKey: ctx.env.PERPLEXITY_API_KEY,
+            perplexityModel: ctx.env.RESEARCH_MODEL,
+            perplexityWire: ctx.env.PERPLEXITY_WIRE,
+            onRetrieved,
+            onDelta: (text) => sse.send("delta", { text }),
+          });
+          const t = result.trace;
+
+          if (!t.routed) {
             await sse.send("stage", { key: "route", label: "domain routing", detail: "outside the ServiceNow domain — no layers engaged", kind: "muted" });
           }
 
-          await sse.send("answer", {
+          const answerPayload = {
+            // `mode` tells the UI what it is allowed to call this: prose from an
+            // answer model, documentation matches, or no close match at all.
+            mode: result.mode,
+            notice: result.notice,
             text: result.answer,
-            citations: t.evidence.slice(0, 6).map((e) => ({ title: e.title, url: e.url ?? null, sourceType: e.sourceType })),
+            sources: result.sources,
+            // What was actually checked. Linked sources are not a quality
+            // verdict, so answer quality is reported as not evaluated.
+            checks: result.checks,
             verification: t.verification,
             llmUsed: t.llm.used,
             llmModel: t.llm.model,
             // Why the model was not used (missing key, or an upstream/egress
-            // failure), so a fallback to the draft is explainable in the UI.
+            // failure), so the mode shown to the reader is explainable.
             llmError: t.llm.error ?? null,
             // Compact summary only — the full case list is large and the public
             // scoreboard (T9) reads eval_results from D1, not this payload.
@@ -204,6 +248,13 @@ export function researchRoutes(route: RouteMaker): RouteDef[] {
               passRate: t.evalScores.passRate,
               adversarialBlockRate: t.evalScores.adversarialBlockRate,
             },
+            latencyMs: nowMs() - started,
+          };
+          // The signature goes to the browser with the answer but not into the
+          // stored trace, which anyone holding the run id can read back.
+          await sse.send("answer", {
+            ...answerPayload,
+            historySig: await signAnswer(result.answer, ctx.env.SESSION_SECRET),
           });
 
           persistRun(ctx.env, ctx.exec, {
@@ -211,7 +262,8 @@ export function researchRoutes(route: RouteMaker): RouteDef[] {
             layersJson: JSON.stringify(t.layers), citations: t.verification?.citationCount ?? 0,
             verified: t.verification?.ok ? 1 : 0, injectionFlagged: 0,
             latencyMs: nowMs() - started, traceKey: `traces/${id}.json`,
-            traceJson: JSON.stringify(t), status: "done", createdAt: started, finishedAt: nowMs(),
+            // The shareable run page reads `result` back from this object.
+            traceJson: JSON.stringify({ ...t, result: answerPayload }), status: "done", createdAt: started, finishedAt: nowMs(),
           });
           await sse.send("done", { id, status: "done" });
         } catch (e) {
@@ -232,6 +284,35 @@ export function researchRoutes(route: RouteMaker): RouteDef[] {
       return sse.response;
     }),
 
+    // ---- What this deployment can do, before a question is asked -------
+    // Only the mode and scope: never key names, provider details or config.
+    route("GET", "/api/research/mode", async (_req, ctx: Ctx) => {
+      return ok({
+        mode: researchAnswerMode({
+          answerModelConfigured: Boolean(ctx.env.PERPLEXITY_API_KEY),
+        }),
+        scope: "servicenow",
+        liveInstanceEnabled: false,
+      });
+    }),
+
+    // ---- Eval scoreboard ------------------------------------------------
+    // Pass rates of the bundled regression and adversarial suites, run against
+    // the deployed classifier and security gates. Case detail stays server-side.
+    route("GET", "/api/research/evals", async () => {
+      const s = getEvalScores();
+      return ok({
+        total: s.total,
+        passed: s.passed,
+        passRate: s.passRate,
+        intentAccuracy: s.intentAccuracy,
+        intentEvaluated: s.intentEvaluated,
+        adversarialBlockRate: s.adversarialBlockRate,
+        adversarialTotal: s.adversarialTotal,
+        byCategory: s.byCategory,
+      });
+    }),
+
     // ---- Non-streaming (programmatic) ----------------------------------
     route("POST", "/api/research", async (req, ctx: Ctx) => {
       const { query, err } = await readQuery(req, ctx);
@@ -242,12 +323,14 @@ export function researchRoutes(route: RouteMaker): RouteDef[] {
       if (!daily.allowed) return rateLimited(daily.resetAt);
 
       try {
-        const { answer, trace } = await runResearchPipeline({
+        const { answer, mode, notice, sources, checks, trace } = await runResearchPipeline({
           query: query!,
           env: ctx.env as unknown as Record<string, string | undefined>,
           perplexityApiKey: ctx.env.PERPLEXITY_API_KEY,
+          perplexityModel: ctx.env.RESEARCH_MODEL,
+          perplexityWire: ctx.env.PERPLEXITY_WIRE,
         });
-        return ok({ answer, trace });
+        return ok({ answer, mode, notice, sources, checks, trace });
       } catch (e) {
         console.error("research pipeline error", e);
         return serverError(e instanceof Error ? e.message : "research pipeline failed");

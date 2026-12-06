@@ -1,0 +1,4 @@
+[t=0] Teacher: Today we learn photosynthesis. Plants make their food from sunlight, water and carbon dioxide.
+[t=20] Teacher: ఉదాహరణకి, mango tree ఆకులు sunlight తో food తయారు చేస్తాయి.
+[t=40] Teacher: But exception ఏంటంటే, mushrooms photosynthesis చేయవు, అవి fungi.
+[t=60] Teacher: Chlorophyll is why leaves are green; it captures the light for photosynthesis.

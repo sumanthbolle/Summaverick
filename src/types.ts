@@ -16,13 +16,17 @@ export interface Env {
   ENVIRONMENT: string;
   PUBLIC_ORIGIN: string;
   MAGIC_LINK_FROM: string;
+  /** Answer service used by /ask-summaverick when PERPLEXITY_API_KEY is unset (see lib/fallback.ts). */
+  ASK_FALLBACK_URL?: string;
 
   // Secrets (wrangler secret put)
   PERPLEXITY_API_KEY?: string;
+  /** Optional Perplexity model for research answers (default "sonar"). */
+  RESEARCH_MODEL?: string;
+  /** Which Perplexity API to call: "agent", "sonar", or unset for auto (see lib/perplexity.ts). */
+  PERPLEXITY_WIRE?: string;
   UPSC_PUBLISH_TOKEN?: string;
   SESSION_SECRET?: string;
-  AMADEUS_CLIENT_ID?: string;
-  AMADEUS_CLIENT_SECRET?: string;
   RESEND_API_KEY?: string;
 }
 

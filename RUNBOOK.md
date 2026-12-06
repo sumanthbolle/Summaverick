@@ -41,10 +41,13 @@ Secrets are **per-Worker** and are **not** inherited from any other repo. A
 **not** reach this Worker — the `summaverick` Worker only sees a key you give
 *it*, in one of the three ways below.
 
-The research agent needs only `PERPLEXITY_API_KEY`. Without it the live agent
-still runs — it returns the deterministic, evidence-backed draft and the trace
-shows `model answer` vs `evidence-backed draft` accordingly. The other secrets
-belong to legacy routes.
+The research agent and Meet Summaverick need `PERPLEXITY_API_KEY`. Without it,
+`/research` returns documentation results and `/ask-summaverick` returns 503.
+The production deployment requires the key so it cannot silently ship an
+unconnected assistant. The other secrets
+belong to legacy routes, except `SESSION_SECRET`: it also signs research
+answers, and without it a follow-up question is answered without the earlier
+answer's text.
 
 **Local dev (`wrangler dev`).** Put it in `.dev.vars` (gitignored — never
 committed). Copy `.dev.vars.example` to `.dev.vars` and fill the value:
@@ -66,12 +69,22 @@ npx wrangler secret put AMADEUS_CLIENT_SECRET
 npx wrangler secret put RESEND_API_KEY
 ```
 
-**CI (this repo).** Add `PERPLEXITY_API_KEY` under this repo's
-[Settings → Secrets and variables → Actions](https://github.com/sumanthbolle/Summaverick/settings/secrets/actions).
-The manual **deploy** workflow (`.github/workflows/deploy.yml`) then pushes it
-onto the Worker for you with `wrangler secret put` right after `wrangler
-deploy` — piped via stdin, never printed, and skipped with a notice when the
-secret is absent. A secret in a different repo is not visible here.
+**CI (this repo).** Under
+[Settings → Environments](https://github.com/sumanthbolle/Summaverick/settings/environments),
+create/select **production** and add the environment secret
+`PERPLEXITY_API_KEY`. The **deploy** job selects `environment: production`, so
+GitHub makes that environment's secret available to it. Repository-level
+Actions secrets also work; a same-name environment secret takes precedence.
+
+The **deploy** workflow (`.github/workflows/deploy.yml`) fails early when the
+key is absent, deploys the Worker, then copies the key with `wrangler secret
+put PERPLEXITY_API_KEY` — piped via stdin, never printed. GitHub environment
+secrets do not automatically become Cloudflare Worker bindings. After upload,
+`node scripts/verify-perplexity.mjs https://summaverick.com` checks the active
+binding and makes one small model request through `/api/ask-summaverick`.
+A missing binding, upstream failure, or unusable answer fails deployment.
+Saving or rotating a GitHub secret takes effect on the Worker only after a new
+successful deployment run. A secret in a different repo is not visible here.
 
 > Note: the sandboxed dev environment blocks egress to `api.perplexity.ai`, so
 > the model call fails there and the agent falls back to the draft even with a
@@ -84,7 +97,6 @@ secret is absent. A secret in a different repo is not visible here.
 
 ```bash
 npx wrangler d1 migrations apply summaverick --remote           # T3
-node scripts/seed-quiz.ts --remote                              # T6  -> 1318 questions
 node scripts/seed-content.ts --remote                           # T8  -> 52 posts + 57 interviews (D1 + R2)
 ```
 
@@ -92,7 +104,6 @@ node scripts/seed-content.ts --remote                           # T8  -> 52 post
 > takes a few minutes. Both seeds are idempotent (safe to re-run).
 
 **Checks:**
-- `npx wrangler d1 execute summaverick --remote --command "SELECT category_id, COUNT(*) FROM questions GROUP BY category_id"` → csa 1020, csa_dumps_live 100, csm 66, cis_df 55, grc 21, architecture 17, scripting 15, modules 12, fundamentals 12.
 - `... "SELECT kind, COUNT(*) FROM content GROUP BY kind"` → post 52, interview 57.
 
 ## 4. Deploy + custom domain
@@ -106,9 +117,8 @@ npx wrangler deploy
 
 **Checks (the remote DoDs):**
 - **T1** `curl https://summaverick.com/api/health` → `{"ok":true,"ts":...,"db":"ok"}`; `curl https://summaverick.com/` → HTML.
-- **T7** open `https://summaverick.com/quiz.html` with an empty cache; DevTools Network shows < 60 KB before the first question (measured locally at ~18 KB raw / ~5.8 KB gzip). Answer 3, hard-refresh, confirm it resumes at Q4 with the same option order.
-- **T8** `curl "https://summaverick.com/api/search?q=GlideAjax"` → ≥ 3 ranked hits with snippets; `GET /api/content/<slug>` returns a body from R2.
-- **T9** `curl -sI "https://summaverick.com/api/trending?country=IN" | grep -i summaverick-cache` → `MISS` then `HIT`. (Requires `PERPLEXITY_API_KEY`.) Diff `/api/flights` JSON keys against a saved response from the old worker.
+- **T8** `GET /api/content/<slug>` returns an essay body from R2.
+- **T9** `curl -sI "https://summaverick.com/api/trending?country=IN" | grep -i summaverick-cache` → `MISS` then `HIT`. (Requires `PERPLEXITY_API_KEY`.)
 - **T12** submit a ServiceNow question at `https://summaverick.com/research.html`; confirm the answer + trace (classification, layers hit, candidate counts, per-claim verification).
 
 ## 5. Backups (T4) — do before real writes
@@ -158,17 +168,57 @@ is non-zero and **zero bytes are added to git** in the old repo.
 ## 9. CI/CD (T11)
 
 Wrangler in GitHub Actions is non-interactive. It will not run `wrangler login`.
-Set **both** of these on the repo
-([Settings → Secrets and variables → Actions](https://github.com/sumanthbolle/Summaverick/settings/secrets/actions)):
+Set these in the repository's **production** GitHub Environment (repository-level
+Actions secrets/variables also work):
 
 | Name | Where | Value |
 |---|---|---|
 | `CLOUDFLARE_API_TOKEN` | **Secret** | Custom API token from [dash.cloudflare.com/profile/api-tokens](https://dash.cloudflare.com/profile/api-tokens). Start from **Edit Cloudflare Workers**, then **also** add **Account → D1 → Edit**, **Workers KV Storage → Edit**, and **Workers R2 Storage → Edit**. The Workers template alone is not enough for D1. |
 | `CLOUDFLARE_ACCOUNT_ID` | **Variable** (or secret) | **Account ID** from the Cloudflare dashboard **Workers** overview (right sidebar). Do **not** paste the **Zone ID** from the `summaverick.com` domain overview — both are 32 hex characters and they are not interchangeable. |
+| `PERPLEXITY_API_KEY` | **Secret** | Valid Perplexity API key for the assistant, research and trending. Never store this as a plain variable or commit it. |
 
-Push to `master` (or re-run the failed `deploy` workflow). The workflow runs
-typecheck → tests → credential probe → `d1 migrations apply --remote` (non-blocking)
-→ `wrangler deploy` → `scripts/verify.mjs --core https://summaverick.com`.
+**Cloudflare Workers Builds deploys the Worker** on every push to `master`
+(the Git integration on the `summaverick` Worker). The `deploy` workflow does
+not repeat that on push. It runs typecheck → tests → credential probe →
+`d1 migrations apply --remote` (when the token can use D1) → Worker secret
+upload (only when the token can write to the Worker; otherwise a warning).
+
+Running `deploy` by hand from the Actions tab adds `wrangler deploy`, the live
+Perplexity check and `scripts/verify.mjs --core https://summaverick.com`, and
+fails if the token cannot write to the Worker.
+
+The credential probe supports both user-owned and account-owned API tokens.
+New account tokens (`cfat_…`) are verified at
+`/accounts/<account-id>/tokens/verify`; user tokens use `/user/tokens/verify`.
+Legacy account tokens are detected by retrying the account endpoint after
+code 1000 from the user endpoint. A successful response must report an active
+token. It then requests `/accounts/<account-id>/workers/services/summaverick`,
+the same call `wrangler deploy` makes first. Listing Workers scripts can succeed
+even when the token has no permission on that Worker.
+
+Code 1000 from the **user** verification endpoint alone does not prove an
+account-owned token is invalid. If verification fails at the correct endpoint,
+check expiry, account scope and the saved token value, then replace it if needed.
+A failed credential probe occurs before deployment and before Perplexity secret
+upload. See Cloudflare's [account-token documentation](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/)
+and [current token formats](https://developers.cloudflare.com/fundamentals/api/get-started/token-formats/).
+
+### "No access to the specified service"
+
+```
+A request to the Cloudflare API (/accounts/<id>/workers/services/summaverick) failed.
+  No access to the specified service.
+```
+
+means the Worker exists but the token has no permission on it. The token works
+for D1, so migrations still run. Edit the token and add **Account → Workers
+Scripts → Edit** and **Zone → Workers Routes → Edit** for `summaverick.com`.
+Per-Worker roles are not enough because the Worker uses custom domains. Until
+then, the push workflow stays green with a warning, but `PERPLEXITY_API_KEY` is
+not copied to the Worker. Either fix the token or add the secret directly in
+the Cloudflare dashboard → Workers & Pages → summaverick → Settings → Variables
+and Secrets. `/ask-summaverick` answers through `ASK_FALLBACK_URL` in the
+meantime.
 
 ### Cloudflare error 7403
 
@@ -187,12 +237,11 @@ on `wrangler d1 migrations apply` means the token can talk to Cloudflare but
 3. `wrangler.jsonc` `database_id` belongs to a different Cloudflare account.
    Recreate with `pnpm exec wrangler d1 create summaverick --location apac`.
 
-Until D1 works, the Worker still deploys. Quiz/library APIs stay empty (503);
-the product pages and `/advocate` do not need D1. After D1 Edit is granted and
-migrations apply, seed production:
+Until D1 works, the Worker still deploys. The library API stays empty (503);
+the product pages do not need D1. After D1 Edit is granted and migrations
+apply, seed production:
 
 ```
-pnpm run seed:quiz:remote
 pnpm run seed:content:remote
 ```
 

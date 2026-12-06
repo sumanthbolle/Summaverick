@@ -1,7 +1,5 @@
+# summaverick.com
 User-agent: *
 Allow: /
-Disallow: /api/
-Disallow: /admin
-Disallow: /signin
 
 Sitemap: https://summaverick.com/sitemap.xml

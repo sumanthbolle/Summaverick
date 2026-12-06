@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath, URL } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -9,8 +9,11 @@ const file = (path: string) => readFileSync(resolve(root, path));
 const text = (path: string) => file(path).toString("utf8");
 const optionalText = (path: string) =>
   existsSync(resolve(root, path)) ? text(path) : "";
+/** Hash of a file's bytes. */
 const sha256 = (path: string) =>
   createHash("sha256").update(file(path)).digest("hex");
+/** Hash of a string. */
+const sha256Of = (value: string) => createHash("sha256").update(value).digest("hex");
 
 const corporatePages = [
   ["/products", "public/products.html"],
@@ -25,18 +28,18 @@ const corporatePages = [
 ] as const;
 
 describe("brand lock", () => {
-  it("keeps every approved Summaverick logo file byte-for-byte unchanged", () => {
+  it("keeps every approved Summaverick logo file byte-for-byte unchanged (the metallic S, f502679)", () => {
     expect(sha256("public/assets/img/summaverick-logo.png")).toBe(
-      "011c8fc173df283f480a2cbfa9800ad351b53074e33e3fb999e6ce117175657c",
+      "26c3771f1c2083870ae1bde046ba125eeccd7b11b44e5f1f672b59b92241d4b3",
     );
     expect(sha256("public/assets/img/summaverick-logo.webp")).toBe(
-      "a495dadde71deb7476541f43e7806906cfa026bd79c80b95a77f8c841500db8c",
+      "924dd5df81cad8b07ff314ee1ed0aa2a0c5b0d5eafc212a3edcb8a599a82e0d1",
     );
     expect(sha256("public/assets/img/summaverick-mark.png")).toBe(
-      "74ac92a4b90b9b99eb6cfb8f79329ae78398d21188ebab79f275e17522620455",
+      "6d14a6d71f018bea35c261c25284c9fed1f333232c63f43c1ab062dfa848e42b",
     );
     expect(sha256("public/assets/img/summaverick-mark.webp")).toBe(
-      "11c73c4271784569afa5ca1ebcb91aee5ca02116594eaa4378af58481e437c4a",
+      "0c2eb2f9148a4d934ef533aaefc56f4feb200179c90a251ad8083da0b84c92e2",
     );
   });
 });
@@ -73,34 +76,17 @@ describe("corporate routes", () => {
     expect(text("src/index.ts")).toContain(`"${route}":`);
   });
 
-  it("preserves every legacy application route", () => {
+  it("keeps every legacy route either served or redirected", () => {
     const worker = text("src/index.ts");
-    for (const route of [
-      "/ask",
-      "/quiz",
-      "/research",
-      "/learn",
-      "/interviews",
-      "/search",
-      "/flights",
-      "/metals",
-      "/upsc",
-      "/advocate",
-      "/signin",
-      "/tools",
-    ]) {
-      expect(worker).toContain(`"${route}":`);
+    // Live product pages are still served…
+    for (const route of ["/research", "/learn", "/ask-summaverick"]) expect(worker).toContain(`"${route}":`);
+    // …and retired ones redirect to their permanent home (master's REDIRECTS).
+    expect(worker).toContain('"/ask": "/research"');
+    for (const route of ["/quiz", "/tools", "/flights", "/metals", "/upsc", "/advocate", "/signin", "/interviews", "/search"]) {
+      expect(worker).toContain(`"${route}"`);
     }
   });
 
-  it("keeps the preserved Ask surface linked to current corporate routes", () => {
-    const ask = text("public/ask.html");
-    expect(ask).not.toContain('href="/#');
-    expect(ask).not.toContain("same agent as the preview on the company site");
-    for (const route of ["/products", "/enterprise", "/technology", "/company", "/contact"]) {
-      expect(ask).toContain(`href="${route}"`);
-    }
-  });
 });
 
 describe("visual system", () => {
@@ -216,13 +202,6 @@ describe("metadata and discovery controls", () => {
     }
   });
 
-  it("keeps experimental agents out of search indexing", () => {
-    for (const page of ["public/ask.html", "public/research.html"]) {
-      expect(text(page)).toMatch(
-        /<meta\s+name="robots"\s+content="noindex,\s*nofollow"/,
-      );
-    }
-  });
 
   it("publishes explicit robots and canonical sitemap files", () => {
     expect(optionalText("public/robots.txt")).toContain(
@@ -230,8 +209,10 @@ describe("metadata and discovery controls", () => {
     );
     const sitemap = optionalText("public/sitemap.xml");
     expect(sitemap).toContain("https://summaverick.com/products/everyday");
-    expect(sitemap).not.toContain("https://summaverick.com/ask");
-    expect(sitemap).not.toContain("https://summaverick.com/research");
+    // /ask is retired (it redirects to /research); the Everyday app's pages must stay listed.
+    expect(sitemap).not.toContain("https://summaverick.com/ask<");
+    expect(sitemap).toContain("https://summaverick.com/everyday/privacy");
+    expect(sitemap).toContain("https://summaverick.com/everyday/support");
   });
 });
 
@@ -287,5 +268,292 @@ describe("interaction safety", () => {
     expect(text("public/enterprise.html")).toContain(
       "This sample scenario is illustrative and uses no live system or customer data.",
     );
+  });
+});
+
+describe("migrated library source", () => {
+  it("keeps the exact committed post and interview snapshots", () => {
+    const posts = text("scripts/data/posts.json");
+    const interviews = text("scripts/data/interviews.json");
+
+    expect(JSON.parse(posts)).toHaveLength(52);
+    expect(JSON.parse(interviews)).toHaveLength(57);
+    expect(sha256Of(posts)).toBe("7c4de8c1949f041e367b8786b2fabaeec6b7368b916e2b344f37deefc92ef6c1");
+    expect(sha256Of(interviews)).toBe("61d36961009076a88021849668fe99c7302afe1b911cca774e1c340ff53c28b5");
+  });
+});
+
+describe("Homepage public contract", () => {
+
+  it("points every icon slot at the current mark", () => {
+    for (const page of ["public/index.html", "public/research.html", "public/learn.html", "public/404.html"]) {
+      const html = text(page);
+      expect(html, `${page} favicon`).toContain('href="/assets/favicon.svg"');
+      expect(html, `${page} apple touch icon`).toContain('href="/assets/apple-touch-icon.png"');
+      expect(html, `${page} manifest`).toContain('href="/assets/site.webmanifest"');
+    }
+    for (const asset of [
+      "public/assets/favicon.svg",
+      "public/assets/favicon.ico",
+      "public/assets/apple-touch-icon.png",
+      "public/assets/android-chrome-192x192.png",
+      "public/assets/android-chrome-512x512.png",
+      "public/assets/android-chrome-maskable-512x512.png",
+      "public/assets/site.webmanifest",
+      "public/assets/img/summaverick-mark.png",
+      "public/assets/img/summaverick-logo.png",
+      "public/assets/img/summaverick-group-logo.webp",
+    ]) {
+      expect(existsSync(resolve(root, asset)), asset).toBe(true);
+    }
+    // The tab icon is the silhouette, never the wordmark composition.
+    expect(text("public/assets/favicon.svg")).not.toContain("Summaverick Group");
+  });
+
+  it("ships favicon.ico at the three sizes docs/brand.md promises", () => {
+    // Pillow silently drops any requested size larger than the source image,
+    // so assert the directory rather than trusting the generator.
+    const ico = readFileSync(resolve(root, "public/assets/favicon.ico"));
+    const count = ico.readUInt16LE(4);
+    const sizes = Array.from({ length: count }, (_, i) => ico[6 + 16 * i] || 256);
+
+    expect(sizes.sort((a, b) => a - b)).toEqual([16, 32, 48]);
+  });
+
+  it("gives the maskable icon its own padded file", () => {
+    const manifest = JSON.parse(text("public/assets/site.webmanifest"));
+    const maskable = manifest.icons.filter((icon: { purpose?: string }) =>
+      (icon.purpose ?? "").split(" ").includes("maskable"));
+
+    expect(maskable).toHaveLength(1);
+    // A launcher may clip the rounded tile to a circle, which cuts the S's
+    // tails, so the maskable entry must not reuse the plain icon.
+    expect(maskable[0].src).toBe("/assets/android-chrome-maskable-512x512.png");
+    for (const icon of manifest.icons) {
+      expect(existsSync(resolve(root, `public${icon.src}`)), icon.src).toBe(true);
+    }
+  });
+
+
+
+
+
+
+
+  it("publishes the Everyday privacy policy the app links to", () => {
+    // The iPhone app's Settings → Privacy opens https://summaverick.com/everyday/privacy (App Store requirement).
+    const page = text("public/everyday/privacy.html");
+    expect(page).toContain('<link rel="canonical" href="https://summaverick.com/everyday/privacy" />');
+    for (const topic of ["Microphone", "language pack", "excluded from iCloud", "Delete everything", "7 days", "SUMMAVERICK LLP"]) {
+      expect(page, topic).toContain(topic);
+    }
+    expect(text("public/sitemap.xml")).toContain("https://summaverick.com/everyday/privacy");
+  });
+
+  it("publishes the Everyday support page App Store Connect links to", () => {
+    // App Store Connect's Support URL: https://summaverick.com/everyday/support (required for review).
+    const page = text("public/everyday/support.html");
+    expect(page).toContain('<link rel="canonical" href="https://summaverick.com/everyday/support" />');
+    for (const topic of ["mailto:hello@summaverick.com", "6 GB", "5.5 GB", "Delete everything", "/everyday/privacy"]) {
+      expect(page, topic).toContain(topic);
+    }
+    expect(text("public/sitemap.xml")).toContain("https://summaverick.com/everyday/support");
+  });
+
+
+
+
+  it("keeps entrance motion an enhancement rather than a requirement", () => {
+    const css = text("public/assets/css/site.css");
+    const chrome = text("public/assets/js/chrome.js");
+
+    // The hidden pre-animation states only apply once the script has run AND
+    // the visitor has not asked for reduced motion.
+    expect(css).toContain(':root[data-motion="on"] [data-reveal]');
+    expect(chrome).toContain('setAttribute("data-motion", "on")');
+    expect(chrome).toContain('removeAttribute("data-motion")');
+  });
+
+
+  it("never shows a blanket verification badge on the research result", () => {
+    const js = text("public/assets/js/research.js");
+    expect(js).toContain("answer quality not evaluated");
+    expect(js).not.toMatch(/citation\(s\).*verified/);
+    expect(text("public/research.html")).not.toMatch(/\bverified\b/i);
+  });
+
+  it("renders model text without assigning HTML", () => {
+    const md = text("public/assets/js/lib/markdown.js");
+    const js = text("public/assets/js/research.js");
+    for (const [name, src] of [["markdown.js", md], ["research.js", js]] as const) {
+      expect(src, name).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|html:/);
+    }
+    // Only http(s) links are ever built from model text.
+    expect(md).toContain("https?:\\/\\/");
+  });
+
+
+  it("retires /ask in favour of /research", () => {
+    const worker = text("src/index.ts");
+    expect(worker).toContain('"/ask": "/research"');
+    expect(existsSync(resolve(root, "public/ask.html"))).toBe(false);
+  });
+
+
+
+  it("keeps every Company footer focused on the company and ways to contact it", () => {
+    const url = "https://www.linkedin.com/company/summaverick/";
+    expect(JSON.parse(text("brand.config.json")).linkedinHref).toBe(url);
+
+    const articles = readdirSync(resolve(root, "public/article"))
+      .filter((name) => name.endsWith(".html"))
+      .map((name) => `public/article/${name}`);
+    for (const page of [
+      "public/research.html",
+      "public/learn.html",
+      "public/everyday/privacy.html",
+      "public/everyday/support.html",
+      ...articles,
+    ]) {
+      const footer = text(page).match(/<footer\b[\s\S]*?<\/footer>/)?.[0];
+      const companyLinks = footer?.match(/<p class="footer-head">Company<\/p>\s*<ul>([\s\S]*?)<\/ul>/)?.[1];
+      expect(companyLinks, page).toContain(`<a href="${url}" data-brand="linkedin">LinkedIn</a>`);
+      expect(companyLinks?.match(/data-brand="linkedin"/g), page).toHaveLength(1);
+      expect(companyLinks, page).toMatch(/href="\/company">About Summaverick<\/a>/);
+      expect(companyLinks, page).toContain('href="mailto:hello@summaverick.com"');
+      expect(footer, page).toMatch(/© <span data-year>\d{4}<\/span> SUMMAVERICK LLP\.<\/p>/);
+      expect(footer, page).not.toMatch(/LLPIN|ADC-1832|ceo@summaverick\.com|Meet our CEO/i);
+    }
+
+    expect(text("public/ask-summaverick.html")).toContain(
+      'built by <a href="https://www.linkedin.com/in/sumanthbolle/"'
+    );
+  });
+
+
+  it("only links to homepage sections that exist", () => {
+    const home = text("public/index.html");
+    const ids = new Set(
+      [...home.matchAll(/id="([^"]+)"/g)].map((m) => m[1] as string)
+    );
+
+    const articleSample = "public/article/ai-agents-servicenow-beginner.html";
+    for (const page of ["public/index.html", "public/research.html", "public/learn.html", articleSample, "public/everyday/privacy.html", "public/everyday/support.html"]) {
+      const anchors = [...text(page).matchAll(/href="\/?#([^"]+)"/g)].map(
+        (m) => m[1] as string
+      );
+      for (const anchor of anchors) {
+        expect(ids, `${page} links to #${anchor}`).toContain(anchor);
+      }
+    }
+  });
+
+  it("keeps every colour in the token layer", () => {
+    for (const sheet of ["public/assets/css/site.css", "public/assets/css/type.css"]) {
+      const css = text(sheet);
+      expect(css, `${sheet} hard-codes a hex colour`).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+      expect(css, `${sheet} hard-codes an rgb colour`).not.toMatch(/\brgba?\(/i);
+    }
+  });
+
+  it("stays monochrome — no blue anywhere in the stylesheets", () => {
+    const blues = ["#0066cc", "#0058b0", "#0071e3", "#0077ed", "#0a6fd6", "#2997ff", "#55aeff", "#0a84ff", "#409cff"];
+    for (const sheet of ["public/assets/css/tokens.css", "public/assets/app.css"]) {
+      const css = text(sheet);
+      for (const blue of blues) {
+        expect(css, `${sheet} still contains ${blue}`).not.toContain(blue);
+      }
+    }
+  });
+
+  it("lets the visitor override the system appearance", () => {
+    const tokens = text("public/assets/css/tokens.css");
+
+    // OS default plus an explicit choice that always wins.
+    expect(tokens).toContain("@media (prefers-color-scheme: dark)");
+    expect(tokens).toContain(':root[data-theme="dark"]');
+    expect(tokens).toContain(':root[data-theme="light"]');
+
+    for (const page of ["public/research.html", "public/learn.html"]) {
+      const html = text(page);
+      expect(html, `${page} has no appearance toggle`).toContain('id="theme-toggle"');
+      expect(html, `${page} flashes before paint`).toContain("sv-theme");
+    }
+  });
+
+  it("keeps blog and interview routes in the shared studio library", () => {
+    const chrome = text("public/assets/app.js");
+
+    expect(chrome).toContain("brand-mark");
+    expect(chrome).not.toContain("summaverick-uncontained-sum.svg");
+  });
+
+  it("ships the essay library as static pages and retires the interview pages", () => {
+    // Slug scheme mirrors scripts/build-library.mjs (which itself mirrors
+    // scripts/seed-content.ts): posts use uniqueId minus trailing timestamp,
+    // interviews use the slugified question, -<id> breaks clashes.
+    const slugify = (s: string) =>
+      String(s ?? "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 80)
+        .replace(/-+$/g, "");
+    const used = new Set<string>();
+    const unique = (base: string, id: string) => {
+      let slug = base || `item-${id}`;
+      if (used.has(slug)) slug = `${slug}-${id}`;
+      used.add(slug);
+      return slug;
+    };
+
+    const posts = JSON.parse(text("scripts/data/posts.json")) as Array<{
+      id: number | string;
+      uniqueId?: string;
+      title: string;
+    }>;
+    const qas = JSON.parse(text("scripts/data/interviews.json")) as Array<{
+      id: number | string;
+      question: string;
+    }>;
+    const essaySlugs = posts.map((p) => {
+      const flat = String(p.uniqueId ?? "").replace(/\//g, "-");
+      return unique(flat ? flat.replace(/-\d{10,}$/, "") : slugify(p.title), String(p.id));
+    });
+    const interviewSlugs = qas.map((q) => unique(slugify(q.question), String(q.id)));
+
+    expect(posts).toHaveLength(52);
+    for (const slug of essaySlugs) {
+      expect(existsSync(resolve(root, `public/article/${slug}.html`)), slug).toBe(true);
+    }
+    expect(existsSync(resolve(root, "public/interviews.html"))).toBe(false);
+    const retired = text("src/retired-articles.ts");
+    for (const slug of interviewSlugs) {
+      expect(existsSync(resolve(root, `public/article/${slug}.html`)), slug).toBe(false);
+      expect(retired, slug).toContain(`"${slug}"`);
+    }
+
+    // The listing page carries every title and needs no API to render. Titles
+    // are HTML-escaped in the markup, so compare the escaped form.
+    const esc = (s: string) =>
+      String(s ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    const learn = text("public/learn.html");
+    expect(learn).not.toContain("/api/content");
+    for (const p of posts) expect(learn, p.title).toContain(esc(p.title));
+
+    const sitemap = text("public/sitemap.xml");
+    for (const slug of essaySlugs) {
+      // Slugs with & are XML-escaped in the sitemap, as the builder writes.
+      expect(sitemap, slug).toContain(`/article/${slug.replace(/&/g, "&amp;")}`);
+    }
+    for (const slug of interviewSlugs) expect(sitemap, slug).not.toContain(`/article/${slug}<`);
+    for (const page of ["/interviews", "/quiz", "/tools", "/search", "/flights", "/metals", "/upsc", "/advocate", "/signin"]) {
+      expect(sitemap, page).not.toContain(`summaverick.com${page}<`);
+    }
+    expect(text("public/robots.txt")).toContain("Sitemap: https://summaverick.com/sitemap.xml");
   });
 });

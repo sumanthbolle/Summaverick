@@ -2,6 +2,193 @@
 
 Running log of decisions that shape the build. Newest first.
 
+## 2026-10-17 — RAG assistants section; the headline alternates; greetings get room
+
+**RAG assistants (`#rag`).** A new homepage section between the walk-through
+and "What we build", written for startup founders and enterprise CTOs:
+retrieval assistants as lightweight modules beside the data a company already
+has, with a one-week path from proof of concept to production, wherever the
+database lives. Three cards carry the claims; the board (data → six modules →
+answer, with the week beneath) is an illustration marked `aria-hidden`. The
+one-week claim states its condition on the page: the data access is ready on
+day one. It is linked from the header, the phone menu and the footer, has an
+FAQ entry, and the contact form offers `rag_assistant`, which
+`src/routes/contact.ts` accepts.
+
+**The headline alternates.** The hero reads "Meet Super Intelligence." and
+"Meet Summaverick." in turn. Both faces share one grid cell so the line never
+changes height. The brand face is the stylesheet default: with scripting off
+or reduced motion the page reads "Meet Summaverick." and nothing moves. With
+motion, `hero-headline.js` starts after the wordmark's own first reveal and
+alternates: the spectrum phrase arrives with a sweep, a short hue drift and a
+flash; the wordmark returns by replaying its crystal assembly (`glassmark.js`
+now returns a controller for this). The cycle stops while the tab is hidden,
+while the hero is off screen, and the moment reduced motion is switched on.
+It is a script timer, so the stylesheet still has no looping animation.
+
+**Greetings.** The "hello" word's spectrum is a background clipped to the
+glyphs, and a background paints only inside the element's box. Telugu,
+Devanagari and Arabic put marks above and below a Latin line box, and the
+system fonts they fall back to are taller still, so the parts of a word that
+reached past the box went unpainted and the word looked cut. The word now
+carries padding with matching negative margins (nothing around it moves), a
+roomier line, no negative tracking for those scripts (it breaks Arabic
+joins), and a named system face per script keyed on the `lang` attribute the
+script sets. Kana and Hangul are set slightly smaller to match the Latin
+cap height.
+
+## 2026-10-07 — Email links open a chooser on computers (mail-chooser.js)
+
+**Decision.** On a desktop pointer, a click on any `mailto:` link opens a small
+dialog instead of going straight to `mailto:`. It offers the computer's own mail
+app, Outlook (Microsoft 365), Outlook.com, Gmail, Yahoo Mail, and a button that
+copies the address. It is loaded by the shared `chrome.js`, so it covers every
+page that has such a link (the homepage, research, learn, interviews and all
+articles) without editing them.
+
+**Why.** A `mailto:` link only works if the computer has a mail app registered.
+Phones nearly always do; many laptops do not, because people read Outlook or
+Gmail in a browser, and there the click does nothing, with no error. A page
+cannot detect which case it is in, so the choice is offered up front.
+
+**What stays as it was.** The links are unchanged `mailto:` anchors. On a phone
+(coarse pointer), with a modifier key or a non-left click, with no script, or in
+a browser without `<dialog>`, they behave exactly as before. The dialog's first
+option is the original link. The last provider used is remembered in
+`localStorage` and offered first.
+
+**Known limit.** The compose URLs (Outlook `to`/`subject`/`body`, Gmail
+`view=cm` with `to`/`su`/`body`, Yahoo `to`/`subject`/`body`) were checked
+against public descriptions, not the providers' own documentation, and a
+provider can change them. They are all in `webmailLinks()`; re-test them first
+if one stops filling in the recipient. The dialog was exercised in Chromium only.
+
+## 2026-10-07 — Homepage UI layer (home.css)
+
+**Decision.** The homepage is restyled by a separate stylesheet,
+`public/assets/css/home.css`, loaded after `site.css` and scoped to
+`body[data-home]`. The words, anchors, section order and scripts are
+unchanged; no other page is affected.
+
+**Reference.** The structure follows patterns seen on serval.com: a floating
+dark pill nav with one white call to action; a left-aligned hero over a dotted
+ground with a large framed dark product panel; alternating light grounds and
+ink bands that blend into each other with a soft glow; a bento grid of light
+cards on an ink band; a segmented tab control; tall cards for guides; and an
+outlined wordmark closing the footer. Nothing of theirs is copied: no copy,
+logos, imagery or colours.
+
+**Kept.** The palette stays monochrome, with the existing gradient accent on a
+key phrase per section. There is no "trusted by" logo band, because there are
+no client logos we are cleared to show; the platforms section takes that place.
+
+**How.** An ink band is a token remap (`.band-ink` points the page ramp at the
+ink ramp), so the stage, the demo and the form re-skin themselves with their
+existing rules. All colour is a token or a `color-mix` of one. Nothing in the
+file animates; it also turns off the hero bloom that used to breathe forever.
+
+**On mobile** the resource cards stack. A sideways-scrolling strip tripped
+`scripts/verify/responsive.mjs`'s overflow check and hides two of the three
+cards behind a gesture nothing announces.
+
+**Tests.** The five `Homepage public contract` tests that failed before this
+change still fail, for the same reasons: they assert hero wording the page no
+longer has. They were left alone. `scripts/verify/responsive.mjs` also still
+stops at its mobile-order check, which looks for a `.studio-kicker` that the
+hero lost earlier.
+
+## 2026-10-06 — One Perplexity client; follow-up answers are server-signed
+
+**Decision.** Every Perplexity call goes through `src/lib/perplexity.ts`, and a
+follow-up question's earlier answer reaches the model only if this server
+signed it.
+
+**Why the client.** Perplexity announced the end of the Sonar chat-completions
+endpoints for 2026-09-27 and moved to the Agent API (`POST /v1/responses`).
+Its notes say synchronous and streaming Sonar requests are being rewritten as
+Agent API requests, model by model, so the old calls may still work, on
+borrowed time. The research answers and the five tool endpoints (trending,
+ServiceNow feed, flights, flight inspiration, news widgets) used to build
+six Sonar requests, sent by two separate HTTP helpers on two different URLs
+(`/chat/completions` and `/v1/sonar`), with different timeout and error handling.
+
+Callers still build Sonar-shaped payloads and read `choices[0].message.content`.
+The client sends the request over the Agent API, falls back to Sonar when the
+Agent API fails in a way Sonar would not share (rejected request, wrong shape,
+5xx, timeout), and returns the Sonar shape either way. `PERPLEXITY_WIRE=agent`
+or `sonar` pins one API; unset is `auto`. A failed Agent API call puts it on a
+five-minute cooldown per isolate. 401, 403 and 429 are never retried, and a
+stream that fails after text has reached the reader is not restarted.
+
+**Not confirmed.** Perplexity's reference was not reachable when this was
+written, so what the Agent API accepts comes from secondary descriptions. All of
+it is in `buildAgentRequest` and `readAgentResponse`. Not forwarded because
+their Agent API names are unknown: `temperature`, `max_tokens`,
+`web_search_options` (`user_location`, `search_context_size`). In `auto` a wrong
+guess shows up as a `perplexity: agent wire failed (…)` warning carrying
+Perplexity's own error text, and the call is still answered over Sonar. Run
+one real request on each wire before relying on it.
+
+**A leak, now visible.** The research call sets `disable_search` so `[n]`
+can only point at a retrieved source. If a wire drops that flag, or the
+response shows the model searched anyway, the answer carries a notice and
+`trace.llm.webSearchLeaked` is true. `trace.llm.wire` says which API answered.
+
+**Why signing.** A follow-up carries the earlier turns from the browser. The
+model reads an assistant turn as its own earlier words, so a visitor who wrote
+one could tell it anything with that authority; the injection scan only looked
+at the user turns. Each answer now leaves with `historySig`, an HMAC over its
+text keyed by `SESSION_SECRET`; the page echoes it back, and
+`authenticateHistory` replays the text only if it verifies and passes the
+injection scan. Otherwise the turn becomes "(The earlier answer is not
+available.)" and the follow-up is answered without it. The signature is not
+stored in the run trace. **With no `SESSION_SECRET` set, no assistant text is
+replayed**: that fails closed, and follow-ups lose the previous answer's text.
+
+## 2026-09-28 — /research is a chat assistant; Research is in the main menu
+
+**Decision.** `/research` works like Perplexity, ChatGPT or Claude: a start
+screen with a centred composer and suggestions, then a conversation thread
+with the composer docked at the bottom, follow-up questions, Stop, Retry,
+Copy, Share and New chat. Research is a primary menu item on every page with
+the company header (and in the article generator).
+
+**Follow-ups.** The browser sends the last few turns as `history`
+(`src/domain/research/conversation.ts` shape-checks it, keeps three pairs,
+caps lengths and drops any pair whose question trips the injection scan). A
+follow-up that does not name ServiceNow things on its own is searched together
+with the previous question; the model sees the thread but may still cite only
+the sources retrieved for the current turn. The thread is kept in
+sessionStorage for the tab; nothing about a conversation is stored server-side
+beyond the individual runs.
+
+## 2026-09-28 — One research product at /research, written answers streamed with citations
+
+**Decision.** `/research` is the single ServiceNow research product, on the
+company design system. `/ask`, `/ask.html` and `/ask-summaverick` 301 to it
+with the query string kept. The old `/research` page (legacy `app.css` chrome)
+and `/ask` are gone.
+
+**What changed.**
+- The answer model is on wherever `PERPLEXITY_API_KEY` is set (production).
+  The answer streams to the page as it is written (`delta` events), after the
+  layers, the evidence gate and the numbered sources (`sources` event), so a
+  reader can open the sources before the answer finishes.
+- The model is asked for `[n]` citations against the numbered sources and runs
+  with `disable_search`, so a number can only point at a retrieved page. If an
+  account rejects that flag the call is retried without it. `checks` now
+  reports how many sources the answer cites and any number that matches no
+  source; an answer with no citations carries a notice saying so.
+- Answers render from Markdown into DOM nodes (`lib/markdown.js`); nothing
+  from the model is assigned as HTML, and only http(s) links are built.
+- Every finished run is saved with its result, so `/research?run=<id>` replays
+  it. `GET /api/research/evals` serves the eval scoreboard shown on the page.
+- `RESEARCH_MODEL` optionally overrides the Perplexity model (default `sonar`).
+
+**Unchanged.** Rate limits, the injection gate before any model call, the
+read-only policy, the instance layer off by default, and the rule that answer
+quality is reported as not evaluated rather than "verified".
+
 ## 2026-08-31 — Company homepage, not a scroll-scene personal site
 
 **Decision.** Replace the five-scene GSAP/Lenis homepage with a conventional
@@ -129,3 +316,21 @@ changes are required to turn it back on.
 **Scope note.** This is the only change in this pass. The larger handover work
 (cutting out-of-scope content, the five scroll scenes, the live agent demo, the
 eval scoreboard, the consulting surface) is untouched and still ahead.
+
+## 2026-11-16 — Workers Builds deploys; the deploy workflow stops repeating it
+
+**Context.** Every push-triggered `deploy` run since October failed at
+`wrangler deploy` with "No access to the specified service". The production
+token is an account API token. It can use D1 and list Workers scripts, but has
+no permission on the `summaverick` Worker itself. Meanwhile, Cloudflare Workers
+Builds (the Git integration) deployed every merge successfully, so the site was
+live and the red runs were noise. They also hid that `PERPLEXITY_API_KEY` was
+never copied onto the Worker.
+
+**Decision.** On push, `deploy.yml` no longer runs `wrangler deploy`. It keeps
+typecheck, tests, remote D1 migrations, and the Worker secret upload, which runs
+only when the preflight confirms the token can write to the Worker and is
+otherwise a warning. A manual dispatch still does the full deploy and post-deploy
+checks, and fails if the token cannot write to the Worker. The preflight now
+probes `/workers/services/<name>` (the call wrangler makes first) instead of
+trusting the scripts list.

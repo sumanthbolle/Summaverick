@@ -9,7 +9,19 @@
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    "not_found_handling": "404-page"
+    "not_found_handling": "404-page",
+    // Browser navigations to a path with no file get the 404 page straight from
+    // the asset layer, so the Worker must run first wherever it redirects or
+    // renders HTML itself (REDIRECTS and the /article fallback in src/index.ts).
+    "run_worker_first": [
+      "/ask", "/ask/", "/ask.html",
+      "/quiz*", "/tools*", "/flights*", "/metals*", "/upsc*", "/advocate*", "/signin*",
+      "/interviews*", "/search*",
+      "/article/*",
+      // Corporate pretty paths with no file of their own (src/index.ts PAGES).
+      "/products/everyday", "/technology/connectors",
+      "/admin/*"
+    ]
   },
   "routes": [
     { "pattern": "summaverick.com", "custom_domain": true },
@@ -44,7 +56,10 @@
   "vars": {
     "ENVIRONMENT": "production",
     "PUBLIC_ORIGIN": "https://summaverick.com",
-    "MAGIC_LINK_FROM": "login@summaverick.com"
+    "MAGIC_LINK_FROM": "login@summaverick.com",
+    // Answers /ask-summaverick and its trending widgets while the Worker has no
+    // PERPLEXITY_API_KEY. Set to "" to disable.
+    "ASK_FALLBACK_URL": "https://wandering-haze-b394.sumanthbolle312.workers.dev"
   }
   // Account ID is supplied in CI as CLOUDFLARE_ACCOUNT_ID (do not hard-code a
   // token here). Optional: set "account_id" once you copy it from the dashboard.
