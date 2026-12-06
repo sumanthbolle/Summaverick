@@ -557,3 +557,45 @@ describe("Homepage public contract", () => {
     expect(text("public/robots.txt")).toContain("Sitemap: https://summaverick.com/sitemap.xml");
   });
 });
+
+describe("corporate logos and motion", () => {
+  const corporate = ["index", "products", "everyday", "enterprise", "technology", "company", "contact", "insights", "privacy", "terms"];
+
+  it("never stretches a logo: square files get square sizes", () => {
+    // summaverick-mark (128×128) and summaverick-group-logo (1024×1024) are square; the 1200×630 share card is
+    // only for social previews, never shown in a page.
+    for (const page of corporate) {
+      const html = text(`public/${page}.html`);
+      for (const img of html.match(/<img\b[^>]*summaverick-(?:mark|group-logo)\.webp[^>]*>/g) ?? []) {
+        const w = img.match(/width="(\d+)"/)?.[1];
+        const h = img.match(/height="(\d+)"/)?.[1];
+        expect(w, `${page}: ${img}`).toBe(h);
+      }
+      expect(html, page).not.toMatch(/<img\b[^>]*summaverick-logo\.(?:webp|png)/);
+    }
+    const css = text("public/assets/css/site.css");
+    expect(css).toMatch(/\.corporate-nav \.brand-logo \{ width: 34px; height: 34px;/);
+    expect(css).toMatch(/\.brand-card img \{[^}]*height: auto;/);
+  });
+
+  it("types multi-colour stories on the homepage, Everyday and Enterprise heroes", () => {
+    expect(text("public/index.html")).toContain("data-hello");
+    for (const page of ["index", "everyday", "enterprise"]) {
+      const html = text(`public/${page}.html`);
+      expect(html, page).toMatch(/class="hero-story__text text-spectrum[^"]*" data-story/);
+      expect(html, page).toContain('class="hero-story" aria-hidden="true"');
+    }
+    const story = text("public/assets/js/story.js");
+    expect(story).toContain("prefers-reduced-motion: reduce");
+    for (const colour of ["cyan", "warm", "emerald"]) expect(story).toContain(`c: "${colour}"`);
+    expect(text("public/assets/js/corporate.js")).toContain("initStory()");
+  });
+
+  it("brings every corporate page in as it is read, and rests under reduced motion", () => {
+    const js = text("public/assets/js/corporate.js");
+    expect(js).toContain("function tagReveals()");
+    expect(js).toMatch(/function initReveals\(\) \{\n  if \(reducedMotion\(\)/);
+    const css = text("public/assets/css/site.css");
+    for (const name of ["corp-float", "corp-drift", "orbit-a"]) expect(css).toContain(`@keyframes ${name}`);
+  });
+});

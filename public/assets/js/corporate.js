@@ -4,6 +4,8 @@
  * and the sample workflow are enhancements to already-rendered HTML.
  */
 
+import { initStory } from "./story.js";
+
 let started = false;
 
 const reducedMotion = () =>
@@ -70,10 +72,37 @@ function initNavigation() {
   });
 }
 
+/* Pages without hand-placed reveals (the product, enterprise, technology and
+ * company pages) get them here: every block after the hero, and the items of
+ * each grid one after another, so the pages come in as they are read. */
+function tagReveals() {
+  if (document.querySelector("[data-reveal]")) return;
+  const main = document.querySelector("main");
+  if (!main) return;
+  const sections = [...main.querySelectorAll(":scope > section")].slice(1);
+  for (const section of sections) {
+    const container = section.querySelector(".container") ?? section;
+    for (const block of container.children) {
+      const items = [...block.children].filter((c) => c.matches("article, li, details, .card, [class*='card'], [class*='item'], tr"));
+      if (items.length >= 2 && block.children.length === items.length) {
+        items.forEach((item, n) => {
+          item.setAttribute("data-reveal", "");
+          item.dataset.revealDelay = String(Math.min(n, 6) * 70);
+        });
+      } else {
+        block.setAttribute("data-reveal", "");
+      }
+    }
+  }
+}
+
 function initReveals() {
   if (reducedMotion() || !("IntersectionObserver" in window)) return;
+  tagReveals();
   const targets = [...document.querySelectorAll("[data-reveal]")];
   if (!targets.length) return;
+  // Below the fold, start faded so nothing shows at full strength and then dips.
+  for (const t of targets) if (t.getBoundingClientRect().top > window.innerHeight) t.style.opacity = "0.12";
 
   const observer = new IntersectionObserver(
     (entries) => {
@@ -84,7 +113,12 @@ function initReveals() {
             { opacity: 0.12, transform: "translateY(18px)" },
             { opacity: 1, transform: "translateY(0)" },
           ],
-          { duration: 680, easing: "cubic-bezier(.22,1,.36,1)", fill: "both" },
+          {
+            duration: 680,
+            delay: Number(entry.target.dataset.revealDelay ?? 0),
+            easing: "cubic-bezier(.22,1,.36,1)",
+            fill: "both",
+          },
         );
         observer.unobserve(entry.target);
       }
@@ -241,6 +275,7 @@ export function initCorporateExperience() {
   initArchitectureFlow();
   initAgentScenarios();
   initLazyHero();
+  initStory();
 }
 
 if (document.readyState === "loading") {
