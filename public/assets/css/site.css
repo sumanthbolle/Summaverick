@@ -3232,3 +3232,16 @@ a.src-card__link:hover { border-color: var(--c-line-strong); }
 @keyframes orbit-a { to { transform: rotateX(68deg) rotateZ(378deg); } }
 @keyframes orbit-b { to { transform: rotateY(68deg) rotateZ(336deg); } }
 @keyframes orbit-c { from { transform: rotateX(48deg) rotateY(25deg) rotateZ(0deg); } to { transform: rotateX(48deg) rotateY(25deg) rotateZ(-360deg); } }
+
+/* The WebGL glass is drawn for a dark ground: on paper it is inverted, so its light lines read as ink. */
+:root[data-theme="light"] .brand-canvas { filter: invert(1) hue-rotate(180deg); }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .brand-canvas { filter: invert(1) hue-rotate(180deg); } }
+.corporate-nav .theme-toggle { margin-right: .25rem; color: var(--corp-ink); opacity: .82; }
+.corporate-nav .theme-toggle:hover { color: var(--corp-ink); opacity: 1; }
+/* The logo renders are silver on black; on paper they are inverted (ink metal on white) so no dark disc shows. */
+:root[data-theme="light"] :is(.brand-stage, .brand-card, .product-orbit) img { filter: invert(1) hue-rotate(180deg) contrast(1.04); }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) :is(.brand-stage, .brand-card, .product-orbit) img { filter: invert(1) hue-rotate(180deg) contrast(1.04); }
+}
+:root[data-theme="light"] .brand-stage { filter: drop-shadow(0 24px 40px color-mix(in srgb, black 10%, transparent)); }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .brand-stage { filter: drop-shadow(0 24px 40px color-mix(in srgb, black 10%, transparent)); } }
