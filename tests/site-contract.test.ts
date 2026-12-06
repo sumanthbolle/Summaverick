@@ -599,3 +599,28 @@ describe("corporate logos and motion", () => {
     for (const name of ["corp-float", "corp-drift", "orbit-a"]) expect(css).toContain(`@keyframes ${name}`);
   });
 });
+
+describe("corporate light and dark", () => {
+  const corporate = ["index", "products", "everyday", "enterprise", "technology", "company", "contact", "insights", "privacy", "terms"];
+
+  it("follows the system appearance, lets the nav toggle override it, and applies the choice before paint", () => {
+    for (const page of corporate) {
+      const html = text(`public/${page}.html`);
+      expect(html, page).not.toContain('data-theme="dark">');
+      expect(html, page).toContain('id="theme-toggle"');
+      expect(html, page).toMatch(/localStorage\.getItem\("sv-theme"\)[\s\S]*<link rel="stylesheet"/);
+    }
+    const js = text("public/assets/js/corporate.js");
+    expect(js).toContain('const THEME_KEY = "sv-theme"');
+    expect(js).toContain("initTheme();");
+  });
+
+  it("gives the corporate inks a light set, for the toggle and for the system alike", () => {
+    const tokens = text("public/assets/css/tokens.css");
+    const toggle = tokens.match(/:root\[data-theme="light"\] \.corporate-page \{([\s\S]*?)\}/)?.[1];
+    const system = tokens.match(/:root:not\(\[data-theme="dark"\]\) \.corporate-page \{([\s\S]*?)\}/)?.[1];
+    expect(toggle).toBeTruthy();
+    expect(system?.replace(/\s+/g, " ").trim()).toBe(toggle?.replace(/\s+/g, " ").trim());
+    for (const token of ["--corp-ink", "--corp-bg", "--c-on-ink", "--c-ink"]) expect(toggle).toContain(token);
+  });
+});

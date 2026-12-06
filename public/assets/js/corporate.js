@@ -266,10 +266,42 @@ function initLazyHero() {
   observer.observe(hero);
 }
 
+/* Light and dark: the system's choice by default, the nav toggle to override it.
+ * The choice is stored under the same key as the rest of the site (sv-theme), and
+ * a tiny script in each page head applies it before first paint. */
+const THEME_KEY = "sv-theme";
+
+function resolvedTheme() {
+  try {
+    const stored = localStorage.getItem(THEME_KEY);
+    if (stored === "light" || stored === "dark") return stored;
+  } catch (e) {}
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+function initTheme() {
+  const btn = document.querySelector("#theme-toggle");
+  if (!btn) return;
+  const paint = () => {
+    btn.setAttribute("aria-label", resolvedTheme() === "dark" ? "Switch to light appearance" : "Switch to dark appearance");
+  };
+  btn.addEventListener("click", () => {
+    const next = resolvedTheme() === "dark" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", next);
+    try {
+      localStorage.setItem(THEME_KEY, next);
+    } catch (e) {}
+    paint();
+  });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", paint);
+  paint();
+}
+
 export function initCorporateExperience() {
   if (started) return;
   started = true;
   initYear();
+  initTheme();
   initNavigation();
   initReveals();
   initArchitectureFlow();
