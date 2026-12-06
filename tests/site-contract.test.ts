@@ -117,8 +117,15 @@ describe("visual system", () => {
       expect(tokens).toContain(token);
     }
     expect(site).toContain("@media (prefers-reduced-motion: reduce)");
+    expect(site).toContain("@media (max-width: 720px)");
     expect(site).toContain(".corporate-hero");
     expect(site).toContain(".architecture-flow");
+    expect(site).toMatch(/\.btn[\s\S]*?min-height:\s*44px/);
+    expect(site).toContain(":focus-visible");
+    expect(site).toContain(".motion-ready [data-reveal]");
+    expect(site).toMatch(
+      /@media \(max-width: 720px\)[\s\S]*?\.architecture-flow[\s\S]*?grid-template-columns:\s*1fr/,
+    );
   });
 });
 

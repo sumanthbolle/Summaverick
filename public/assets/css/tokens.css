@@ -50,6 +50,25 @@
   --c-layer-2:       #6d6d78;
   --c-layer-3:       #9a9aa6;   /* dimmed, off by default */
 
+  /* ---- Corporate semantic aliases ------------------------------------
+   * These extend the existing identity; they do not replace it. Spectral
+   * values are sampled from the approved logo/reflection language and are
+   * reserved for light, selected type and one connected-system path. */
+  --brand-primary: var(--c-accent);
+  --brand-secondary: var(--c-text-dim);
+  --brand-gradient: linear-gradient(110deg, #f4f4f7 5%, #8fdfff 38%, #f4f4f7 58%, #ff8ee7 92%);
+  --canvas: var(--c-bg);
+  --surface: var(--c-surface);
+  --text: var(--c-text);
+  --muted: var(--c-text-dim);
+  --border: var(--c-line);
+  --focus: var(--c-accent);
+  --light-cyan: #33d6ff;
+  --light-magenta: #ff4fd8;
+  --spectral-gradient: linear-gradient(90deg, #33d6ff 0%, #ffffff 48%, #ff4fd8 100%);
+  --motion-fast: var(--dur-fast);
+  --motion-reveal: 560ms;
+
   /* ---- Type ----------------------------------------------------------- */
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system,
     "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
