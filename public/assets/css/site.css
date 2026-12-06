@@ -799,6 +799,7 @@ body[data-nav-open] { overflow: hidden; }
   .corporate-hero__grid { gap: 3rem; }
   .corporate-hero__brand { width: 100%; }
   .hero-vignette { background: linear-gradient(180deg, rgba(5,6,8,.96), rgba(5,6,8,.3) 70%, rgba(5,6,8,.9)); }
+  .hero-grain { display: none; }
   .hero-scroll { display: none; }
   .motion-toggle { display: none; }
   .hero-actions, .inline-actions { align-items: stretch; flex-direction: column; }

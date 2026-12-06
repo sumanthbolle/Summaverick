@@ -1,0 +1,107 @@
+{
+  "base": "http://127.0.0.1:8787",
+  "capturedAt": "2026-12-06T06:27:41.968Z",
+  "viewports": {
+    "390": {
+      "innerWidth": 390,
+      "scrollWidth": 390,
+      "h1Count": 1,
+      "webglReady": false
+    },
+    "768": {
+      "innerWidth": 768,
+      "scrollWidth": 768,
+      "h1Count": 1,
+      "webglReady": true
+    },
+    "1024": {
+      "innerWidth": 1024,
+      "scrollWidth": 1024,
+      "h1Count": 1,
+      "webglReady": true
+    },
+    "1440": {
+      "innerWidth": 1440,
+      "scrollWidth": 1440,
+      "h1Count": 1,
+      "webglReady": true
+    }
+  },
+  "flows": {
+    "desktop": "landing, scroll story, Everyday, scenario, architecture, motion control",
+    "mobile": "keyboard menu, Everyday, enterprise and mobile architecture",
+    "reducedMotion": {
+      "canvasDisplay": "none",
+      "hiddenRevealCount": 0
+    }
+  },
+  "routesAt320": {
+    "/": {
+      "innerWidth": 320,
+      "scrollWidth": 320,
+      "h1Count": 1
+    },
+    "/products": {
+      "innerWidth": 320,
+      "scrollWidth": 320,
+      "h1Count": 1
+    },
+    "/products/everyday": {
+      "innerWidth": 320,
+      "scrollWidth": 320,
+      "h1Count": 1
+    },
+    "/enterprise": {
+      "innerWidth": 320,
+      "scrollWidth": 320,
+      "h1Count": 1
+    },
+    "/technology": {
+      "innerWidth": 320,
+      "scrollWidth": 320,
+      "h1Count": 1
+    },
+    "/company": {
+      "innerWidth": 320,
+      "scrollWidth": 320,
+      "h1Count": 1
+    },
+    "/contact": {
+      "innerWidth": 320,
+      "scrollWidth": 320,
+      "h1Count": 1
+    },
+    "/insights": {
+      "innerWidth": 320,
+      "scrollWidth": 320,
+      "h1Count": 1
+    },
+    "/privacy": {
+      "innerWidth": 320,
+      "scrollWidth": 320,
+      "h1Count": 1
+    },
+    "/terms": {
+      "innerWidth": 320,
+      "scrollWidth": 320,
+      "h1Count": 1
+    }
+  },
+  "fallbacks": {
+    "saveData": {
+      "canvasHidden": true,
+      "threeLoaded": false,
+      "h1Visible": true
+    },
+    "contextLoss": {
+      "canvasHidden": true,
+      "staticLogoVisible": true,
+      "h1Visible": true
+    },
+    "noScript": {
+      "h1Visible": true,
+      "primaryCtaVisible": true,
+      "staticLogoVisible": true
+    }
+  }
+}
