@@ -6,6 +6,10 @@
 
 import { initCorporateExperience } from "./corporate.js";
 import { initGreeting } from "./greeting.js";
+import { initGlassmark } from "./glassmark.js";
+import { initHeroHeadline } from "./hero-headline.js";
 
 initCorporateExperience();
 initGreeting();
+// "Meet Summaverick." — the glass wordmark assembles, then alternates with "Super Intelligence".
+initHeroHeadline(initGlassmark());

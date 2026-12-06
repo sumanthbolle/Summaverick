@@ -3267,3 +3267,25 @@ a.src-card__link:hover { border-color: var(--c-line-strong); }
 /* On paper, the product and technology sections take the grey ground, so white and grey alternate between the dark bands. */
 :root[data-theme="light"] .corporate-page :is(.product-section, .technology-section) { background: var(--c-bg-elev); }
 @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .corporate-page :is(.product-section, .technology-section) { background: var(--c-bg-elev); } }
+
+/* ---- Meet Summaverick hero, card icons, step markers -------------------
+   The hero headline is "Meet Summaverick." (glass wordmark ⇄ "Super
+   Intelligence"); the proposition is the coloured line beneath it. Numbered
+   labels are gone: cards carry a gradient icon tile, steps a gradient dot. */
+.corporate-hero .hero-headline { max-width: none; margin: .6rem 0 1.1rem; font-size: clamp(2.6rem, 3.9vw, 4.3rem); letter-spacing: -.04em; }
+/* Each face stays on one line ("Super Intelligence." / "Summaverick."), so the full stop never wraps on its own. */
+.corporate-hero .hero-headline__face { white-space: nowrap; }
+@media (max-width: 760px) { .corporate-hero .hero-headline { font-size: 8.2vw; } }
+.corporate-hero .hero-headline__lead { margin-bottom: .04em; }
+.hero-proposition { margin: 0 0 .4rem; max-width: 22ch; font-size: clamp(1.6rem, 2.6vw, 2.3rem); font-weight: 600; line-height: 1.12; letter-spacing: -.025em; color: var(--c-text); }
+.hero-meet { align-self: center; margin-left: .35rem; }
+.meet-section h2 { max-width: 14ch; }
+.corporate-page .card-icon { display: inline-grid; place-items: center; width: 2.75rem; height: 2.75rem; margin-bottom: 1.1rem; border-radius: .85rem; color: white; background: var(--grad-rose-bright); box-shadow: 0 10px 24px color-mix(in srgb, black 18%, transparent); }
+.corporate-page .card-icon svg { width: 1.3rem; height: 1.3rem; color: white; stroke: white; }
+.corporate-page .card-icon { color: white; font-size: 1rem; font-family: inherit; }
+:is(article, li):nth-child(4n + 2) > .card-icon { background: var(--grad-lime-bright); }
+:is(article, li):nth-child(4n + 3) > .card-icon { background: var(--grad-cyan-bright); }
+:is(article, li):nth-child(4n + 4) > .card-icon { background: var(--grad-warm-bright); }
+.step-dot, .flow-index:empty { display: inline-block; width: .7rem; height: .7rem; min-width: 0; padding: 0; border-radius: 50%; background: var(--grad-lime-bright); box-shadow: 0 0 12px color-mix(in srgb, var(--light-cyan) 45%, transparent); font-size: 0; }
+.kicker--status { margin-bottom: 1rem; }
+@media (max-width: 760px) { .hero-meet { margin: .4rem 0 0; } }
