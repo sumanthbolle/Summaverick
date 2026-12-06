@@ -47,10 +47,12 @@ describe("brand lock", () => {
 describe("corporate content", () => {
   it("opens with the approved, immediately readable company proposition", () => {
     const home = text("public/index.html");
-    expect(home).toContain("SUMMAVERICK / INTELLIGENT SYSTEMS");
-    // The headline reads as one sentence; its key words carry spectrum spans.
-    const h1 = (home.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/)?.[1] ?? "").replace(/<[^>]+>/g, "");
-    expect(h1).toBe("Intelligence for everyday life and enterprise work.");
+    // "Meet Summaverick." is the headline (glass wordmark, alternating with "Super Intelligence"); the
+    // proposition is the coloured line beneath it, read as one sentence.
+    expect(home).toMatch(/<h1 id="hero-title" class="hero-headline">\s*<span class="hero-headline__lead">Meet<\/span>/);
+    expect(home).toContain('<span class="glassmark__base">Summaverick</span>');
+    const proposition = (home.match(/<p class="hero-proposition">([\s\S]*?)<\/p>/)?.[1] ?? "").replace(/<[^>]+>/g, "");
+    expect(proposition).toBe("Intelligence for everyday life and enterprise work.");
     expect(home).toContain(
       "We build AI products and connected systems that help people understand information, make better decisions and get meaningful work done.",
     );
@@ -265,9 +267,8 @@ describe("interaction safety", () => {
     ]) {
       expect(corporate).toContain(signal);
     }
-    expect(text("public/enterprise.html")).toContain(
-      "This sample scenario is illustrative and uses no live system or customer data.",
-    );
+    // The run itself says no external systems are contacted; the page carries no "illustrative" labels.
+    expect(text("public/enterprise.html")).not.toMatch(/illustrative/i);
   });
 });
 
@@ -650,8 +651,34 @@ describe("corporate light appearance, after sumanthbolle.com", () => {
     const tokens = text("public/assets/css/tokens.css");
     expect(tokens).toContain("--grad-rose-bright: linear-gradient(90deg, #fb7185, #f472b6, #c084fc);");
     expect(tokens).toContain("--grad-lime-bright: linear-gradient(90deg, #60a5fa, #34d399, #a3e635);");
-    for (const page of ["index", "products", "everyday", "enterprise", "technology", "company", "contact"]) {
+    expect(text("public/index.html")).toMatch(/<p class="hero-proposition">[^<]*<span class="grad-rose">/);
+    for (const page of ["products", "everyday", "enterprise", "technology", "company", "contact"]) {
       expect(text(`public/${page}.html`), page).toMatch(/<h1\b[^>]*>[^<]*<span class="grad-(?:rose|lime)">/);
+    }
+  });
+});
+
+describe("plain, finished copy", () => {
+  const corporate = ["index", "products", "everyday", "enterprise", "technology", "company", "contact", "insights", "privacy", "terms"];
+
+  it("carries no eyebrow labels, numbered prefixes or illustrative tags", () => {
+    for (const page of corporate) {
+      const html = text(`public/${page}.html`);
+      expect(html, page).not.toContain('<p class="kicker">');
+      expect(html, page).not.toContain("SUMMAVERICK / INTELLIGENT SYSTEMS");
+      expect(html, page).not.toMatch(/>0[1-9](?: \/ | · |<)/);
+      expect(html, page).not.toMatch(/illustrative/i);
+      expect(html, page).not.toContain('class="brand-caption"');
+    }
+  });
+
+  it("introduces Meet Summaverick from the homepage, the nav and the footer", () => {
+    const home = text("public/index.html");
+    expect(home).toContain('id="meet"');
+    expect(home).toContain('href="/ask-summaverick">Ask Summaverick');
+    for (const page of corporate) {
+      const html = text(`public/${page}.html`);
+      expect(html.match(/<a href="\/ask-summaverick">Meet Summaverick<\/a>/g)?.length, page).toBeGreaterThanOrEqual(3);
     }
   });
 });
