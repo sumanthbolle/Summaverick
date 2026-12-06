@@ -50,7 +50,7 @@ Raw reports are in `performance/lighthouse-mobile.json` and `performance/lightho
 The final verification run completed with:
 
 - TypeScript typecheck: passed.
-- Vitest: 39 of 39 tests passed.
+- Vitest: 42 of 42 tests passed.
 - Wrangler production dry-run: passed; 85 assets, 922.97 KiB raw / 186.25 KiB gzip.
 - Core route smoke verification: passed for the homepage, corporate routes, discovery files, health endpoint, and existing Advocate experience.
 - Locked brand bitmap hashes: unchanged.

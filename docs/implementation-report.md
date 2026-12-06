@@ -46,7 +46,7 @@ Before implementation, the live Summaverick site, the local repository version, 
 
 Final local Lighthouse lab scores are 100 for performance, accessibility, best practices, and SEO on both mobile and desktop. Mobile LCP is 1.583 seconds with zero blocking time and zero layout shift; desktop LCP is 0.366 seconds with zero blocking time and zero layout shift. These are local lab measurements and are not a substitute for post-deployment field monitoring.
 
-The codebase passes TypeScript validation, all 39 automated tests, the Wrangler production dry-run, and core route smoke checks. Browser automation also verifies all corporate routes at 320 pixels and explicit Save-Data, reduced-motion, WebGL-loss, and no-JavaScript fallbacks.
+The codebase passes TypeScript validation, all 42 automated tests, the Wrangler production dry-run, and core route smoke checks. Browser automation also verifies all corporate routes at 320 pixels and explicit Save-Data, reduced-motion, WebGL-loss, and no-JavaScript fallbacks.
 
 ## Decisions still owned by Summaverick
 
