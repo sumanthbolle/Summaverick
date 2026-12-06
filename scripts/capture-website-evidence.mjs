@@ -294,6 +294,9 @@ async function verifyFallbacks() {
       visiblePrimaryNavLinks: [
         ...document.querySelectorAll(".corporate-nav .nav-links a"),
       ].filter((link) => link.getBoundingClientRect().height > 0).length,
+      contactCtaVisible:
+        document.querySelector(".corporate-nav .nav-cta")?.getBoundingClientRect()
+          .height > 0,
       contentClearsNavigation: firstContentTop >= navBottom,
     };
   });
@@ -302,6 +305,7 @@ async function verifyFallbacks() {
     !noScript.primaryCtaVisible ||
     !noScript.staticLogoVisible ||
     noScript.visiblePrimaryNavLinks < 4 ||
+    !noScript.contactCtaVisible ||
     !noScript.contentClearsNavigation
   ) {
     throw new Error(`no-JavaScript fallback failed: ${JSON.stringify(noScript)}`);

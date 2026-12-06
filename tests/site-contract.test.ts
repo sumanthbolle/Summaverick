@@ -138,17 +138,18 @@ describe("visual system", () => {
   });
 
   it("keeps mobile corporate navigation usable without JavaScript", () => {
-    const site = text("public/assets/css/site.css");
-    const corporate = text("public/assets/js/corporate.js");
-    expect(corporate).toContain(
-      'document.documentElement.classList.add("js-ready")',
-    );
-    expect(site).toMatch(
+    const pages = ["public/index.html", ...corporatePages.map(([, page]) => page)];
+    for (const page of pages) {
+      expect(text(page), page).toContain(
+        '<noscript><link rel="stylesheet" href="/assets/css/no-script.css" /></noscript>',
+      );
+    }
+    const fallback = optionalText("public/assets/css/no-script.css");
+    expect(fallback).toMatch(
       /@media \(max-width: 860px\)[\s\S]*?\.corporate-nav \.nav-links\s*\{[\s\S]*?display:\s*flex/,
     );
-    expect(site).toMatch(
-      /\.js-ready \.corporate-nav \.nav-links[\s\S]*?display:\s*none/,
-    );
+    expect(fallback).toMatch(/\.corporate-nav \.nav-cta[\s\S]*?display:\s*inline-flex/);
+    expect(fallback).toContain(".corporate-page main");
   });
 
   it("uses approved public status language and records the complete brand hash", () => {

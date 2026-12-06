@@ -28,8 +28,8 @@ Lighthouse was run locally against the final implementation. These are reproduci
 
 | Profile | Performance | Accessibility | Best practices | SEO | FCP | LCP | TBT | CLS | Speed Index |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Mobile | 100 | 100 | 100 | 100 | 1,055 ms | 1,580 ms | 0 ms | 0 | 1,055 ms |
-| Desktop | 100 | 100 | 100 | 100 | 248 ms | 368 ms | 0 ms | 0 | 317 ms |
+| Mobile | 100 | 100 | 100 | 100 | 1,058 ms | 1,583 ms | 0 ms | 0 | 1,058 ms |
+| Desktop | 100 | 100 | 100 | 100 | 246 ms | 366 ms | 0 ms | 0 | 312 ms |
 
 Raw reports are in `performance/lighthouse-mobile.json` and `performance/lighthouse-desktop.json`.
 
@@ -42,7 +42,7 @@ Raw reports are in `performance/lighthouse-mobile.json` and `performance/lightho
 - WebGL is deliberately skipped at 390 pixels and active at 768 pixels and above.
 - Save-Data prevents the Three.js module from loading while retaining the static brand and content.
 - Forced WebGL context loss hides the canvas and preserves the static brand and content.
-- JavaScript-disabled rendering preserves the H1, primary product CTA, static brand, and four visible primary navigation links; the first content also clears the taller fallback header.
+- JavaScript-disabled rendering preserves the H1, primary product CTA, static brand, four visible primary navigation links, and the contact action; the first content also clears the taller fallback header.
 - Reduced-motion rendering suppresses the canvas and leaves no reveal content hidden.
 
 ## Build verification
@@ -51,7 +51,7 @@ The final verification run completed with:
 
 - TypeScript typecheck: passed.
 - Vitest: 39 of 39 tests passed.
-- Wrangler production dry-run: passed; 84 assets, 922.97 KiB raw / 186.25 KiB gzip.
+- Wrangler production dry-run: passed; 85 assets, 922.97 KiB raw / 186.25 KiB gzip.
 - Core route smoke verification: passed for the homepage, corporate routes, discovery files, health endpoint, and existing Advocate experience.
 - Locked brand bitmap hashes: unchanged.
 

@@ -1,6 +1,6 @@
 {
   "base": "http://127.0.0.1:8787",
-  "capturedAt": "2026-12-06T06:40:14.508Z",
+  "capturedAt": "2026-12-06T06:48:09.927Z",
   "viewports": {
     "390": {
       "innerWidth": 390,
@@ -103,6 +103,7 @@
       "primaryCtaVisible": true,
       "staticLogoVisible": true,
       "visiblePrimaryNavLinks": 4,
+      "contactCtaVisible": true,
       "contentClearsNavigation": true
     }
   }
