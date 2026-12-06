@@ -16,7 +16,7 @@
     {"@context":"https://schema.org","@type":"Organization","name":"Summaverick","legalName":"SUMMAVERICK LLP","url":"https://summaverick.com/","logo":"https://summaverick.com/assets/img/summaverick-logo.png","email":"hello@summaverick.com"}
   </script>
   <link rel="preload" href="/assets/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="preload" href="/assets/img/summaverick-logo.webp" as="image" type="image/webp" fetchpriority="high" />
+  <link rel="preload" href="/assets/img/summaverick-group-logo.webp" as="image" type="image/webp" fetchpriority="high" />
   <link rel="stylesheet" href="/assets/css/tokens.css" />
   <link rel="stylesheet" href="/assets/css/type.css" />
   <link rel="stylesheet" href="/assets/css/site.css" />
@@ -28,7 +28,7 @@
 
   <header class="nav corporate-nav" id="nav">
     <a class="nav-brand" href="/" aria-label="Summaverick — home">
-      <img class="brand-logo" src="/assets/img/summaverick-mark.webp" alt="Summaverick" width="108" height="61" />
+      <img class="brand-logo" src="/assets/img/summaverick-mark.webp" alt="" width="128" height="128" /><span class="brand-word">Summaverick</span>
     </a>
     <nav class="nav-links" aria-label="Primary">
       <a href="/products">Products</a>
@@ -59,8 +59,13 @@
     <section class="corporate-hero" aria-labelledby="hero-title">
       <div class="container corporate-hero__grid">
         <div class="corporate-hero__copy" data-reveal>
+          <p class="hello" aria-hidden="true"><span class="hello__word text-spectrum" data-hello>Hello</span></p>
           <p class="kicker">SUMMAVERICK / INTELLIGENT SYSTEMS</p>
           <h1 class="display" id="hero-title">Intelligence for everyday life and enterprise work.</h1>
+          <!-- Short stories of what Summaverick does, typed one after another, each in its own colour (story.js).
+               Decorative: the headline and lead carry the meaning; with scripting off or reduced motion the
+               first story rests in full. -->
+          <p class="hero-story" aria-hidden="true"><span class="hero-story__lead">Summaverick</span> <span class="hero-story__text text-spectrum text-spectrum--cyan" data-story>turns a 50-minute lecture into revision notes.</span><span class="hero-story__caret" data-story-caret></span></p>
           <p class="lead">We build AI products and connected systems that help people understand information, make better decisions and get meaningful work done.</p>
           <div class="hero-actions">
             <a class="btn btn-primary btn-lg" href="/products">Explore our products <span aria-hidden="true">→</span></a>
@@ -69,7 +74,7 @@
         </div>
         <div class="corporate-hero__brand" data-reveal>
           <div class="brand-stage">
-            <img src="/assets/img/summaverick-logo.webp" alt="" aria-hidden="true" width="1200" height="673" fetchpriority="high" />
+            <img src="/assets/img/summaverick-group-logo.webp" alt="" aria-hidden="true" width="1024" height="1024" fetchpriority="high" />
           </div>
           <p class="brand-caption"><span>Personal intelligence</span><span>Enterprise systems</span><span>Connected context</span></p>
         </div>
@@ -212,7 +217,7 @@
 
   <footer class="footer corporate-footer">
     <div class="container footer-grid">
-      <div class="footer-brand"><img class="footer-logo" src="/assets/img/summaverick-mark.webp" alt="Summaverick" width="144" height="81" /><p>AI products and intelligent systems.</p></div>
+      <div class="footer-brand"><span class="footer-mark"><img class="footer-logo" src="/assets/img/summaverick-mark.webp" alt="" width="128" height="128" /><span class="brand-word">Summaverick</span></span><p>AI products and intelligent systems.</p></div>
       <nav aria-label="Products"><p class="footer-head">Products</p><a href="/products">Portfolio</a><a href="/products/everyday">Everyday</a><a href="/everyday/support">Everyday support</a></nav>
       <nav aria-label="Enterprise"><p class="footer-head">Enterprise</p><a href="/enterprise">Solutions</a><a href="/technology">Technology</a><a href="/contact">Get in touch</a></nav>
       <nav aria-label="Company"><p class="footer-head">Company</p><a href="/company">About</a><a href="/insights">Insights</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="https://www.linkedin.com/company/summaverick/" rel="noopener">LinkedIn</a></nav>
