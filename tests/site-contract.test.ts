@@ -160,4 +160,46 @@ describe("motion safety", () => {
       /(?:cdn\.jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com)/,
     );
   });
+
+  it("keeps the approved static hero available before decorative WebGL", () => {
+    const home = text("public/index.html");
+    expect(home.indexOf("summaverick-logo.webp")).toBeLessThan(
+      home.indexOf('id="brand-canvas"'),
+    );
+    expect(home).toMatch(/<canvas[^>]+id="brand-canvas"[^>]+aria-hidden="true"/);
+    expect(home).toContain('data-motion-toggle');
+  });
+
+  it("bypasses or pauses motion for user, device, and lifecycle signals", () => {
+    const corporate = optionalText("public/assets/js/corporate.js");
+    const scene = optionalText("public/assets/js/hero-scene.js");
+    expect(corporate).toContain("prefers-reduced-motion");
+    expect(corporate).toContain("saveData");
+    expect(corporate).toContain("IntersectionObserver");
+    expect(scene).toContain("visibilitychange");
+    expect(scene).toContain("webglcontextlost");
+    expect(scene).toMatch(/Math\.min\([^\n]+1\.5/);
+    expect(scene).toContain("cancelAnimationFrame");
+    expect(scene).toContain("renderer.dispose()");
+    expect(scene).toContain("ACESFilmicToneMapping");
+    expect(scene).toContain("SRGBColorSpace");
+  });
+});
+
+describe("interaction safety", () => {
+  it("runs an explicit, truthful and repeatable illustrative workflow", () => {
+    const corporate = optionalText("public/assets/js/corporate.js");
+    for (const signal of [
+      "data-agent-run",
+      "data-agent-status",
+      "is-active",
+      "is-complete",
+      "No external systems are contacted",
+    ]) {
+      expect(corporate).toContain(signal);
+    }
+    expect(text("public/enterprise.html")).toContain(
+      "This sample scenario is illustrative and uses no live system or customer data.",
+    );
+  });
 });

@@ -1,22 +1,6 @@
-/*
- * boot.js — company homepage. Chrome, the Apple-style scroll experience,
- * below-fold interactions, and the agent preview.
- */
+/* Homepage entry point. corporate.js initializes itself and keeps the static
+ * document as the baseline when JavaScript or optional WebGL is unavailable. */
 
-import { initChrome } from "./chrome.js";
-import { initContent } from "./content.js";
-import { initScrollExperience } from "./lib/scroll-experience.js";
+import { initCorporateExperience } from "./corporate.js";
 
-function boot() {
-  initChrome();
-  // The scroll experience owns reveals when it engages; otherwise fall back to
-  // the plain IntersectionObserver reveal in content.js.
-  const rich = initScrollExperience();
-  initContent({ reveal: !rich });
-}
-
-if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", boot);
-} else {
-  boot();
-}
+initCorporateExperience();

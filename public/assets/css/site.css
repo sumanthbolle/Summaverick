@@ -544,7 +544,8 @@ body[data-nav-open] { overflow: hidden; }
   background: #050608;
 }
 .hero-atmosphere { position: absolute; inset: 0; overflow: hidden; z-index: -1; }
-.brand-canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .88; pointer-events: none; }
+.brand-canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; transition: opacity 900ms var(--ease-out); }
+.brand-canvas.is-ready { opacity: .72; }
 .hero-vignette {
   position: absolute; inset: 0;
   background:
@@ -565,6 +566,24 @@ body[data-nav-open] { overflow: hidden; }
 .brand-caption span::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: var(--light-cyan); box-shadow: 0 0 12px var(--light-cyan); }
 .hero-scroll { position: absolute; left: 50%; bottom: 1.5rem; display: flex; align-items: center; gap: .8rem; transform: translateX(-50%); font-family: var(--font-mono); font-size: .7rem; letter-spacing: .1em; text-transform: uppercase; color: var(--c-on-ink-mute); }
 .hero-scroll:hover { color: #fff; text-decoration: none; }
+.motion-toggle {
+  position: absolute;
+  right: clamp(1.25rem, 3vw, 3rem);
+  bottom: 1.1rem;
+  z-index: 3;
+  min-height: 44px;
+  padding: .55rem .8rem;
+  border: 1px solid rgba(255,255,255,.15);
+  border-radius: var(--radius-pill);
+  background: rgba(5,6,8,.54);
+  color: var(--c-on-ink-dim);
+  font-family: var(--font-mono);
+  font-size: .68rem;
+  letter-spacing: .04em;
+  backdrop-filter: blur(12px);
+  cursor: pointer;
+}
+.motion-toggle:hover { color: #fff; border-color: rgba(255,255,255,.3); }
 .skip-story { top: 4rem; }
 
 /* Home/editorial sections */
@@ -781,6 +800,7 @@ body[data-nav-open] { overflow: hidden; }
   .corporate-hero__brand { width: 100%; }
   .hero-vignette { background: linear-gradient(180deg, rgba(5,6,8,.96), rgba(5,6,8,.3) 70%, rgba(5,6,8,.9)); }
   .hero-scroll { display: none; }
+  .motion-toggle { display: none; }
   .hero-actions, .inline-actions { align-items: stretch; flex-direction: column; }
   .hero-actions .btn, .inline-actions .btn { width: 100%; }
   .brand-caption { justify-content: flex-start; }
@@ -817,6 +837,7 @@ body[data-nav-open] { overflow: hidden; }
   .corporate-page *, .corporate-page *::before, .corporate-page *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
   .motion-ready [data-reveal], .motion-ready [data-reveal].is-visible { opacity: 1; transform: none; }
   .brand-canvas { display: none; }
+  .motion-toggle { display: none; }
   .corporate-page .btn:hover, .corporate-page .text-link:hover span { transform: none; }
 }
 

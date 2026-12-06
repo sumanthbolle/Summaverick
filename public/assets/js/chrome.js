@@ -1,13 +1,15 @@
 /*
- * Shared chrome for the company surface (home, ask). Theme, scrolled nav,
- * mobile drawer, and the copyright year. Product tools keep /assets/app.js.
+ * Compatibility chrome for the preserved experimental surface. The corporate
+ * pages use corporate.js; Ask continues to use this small shared controller.
  */
 
 import { $ } from "./lib/dom.js";
 
 export function initChrome() {
   const nav = $("#nav");
-  const mast = document.querySelector(".masthead");
+  const mast = document.querySelector(
+    ".masthead, .corporate-hero, .page-hero, .product-hero",
+  );
   const onScroll = () => {
     const y = window.scrollY;
     nav?.setAttribute("data-scrolled", String(y > 8));
@@ -62,6 +64,18 @@ function initMobileNav() {
     if (e.key === "Escape" && document.body.hasAttribute("data-nav-open")) {
       setOpen(false);
       btn.focus();
+    }
+    if (e.key === "Tab" && document.body.hasAttribute("data-nav-open")) {
+      const links = [...panel.querySelectorAll("a[href]")];
+      const first = links[0];
+      const last = links[links.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last?.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first?.focus();
+      }
     }
   });
 }

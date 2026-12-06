@@ -56,11 +56,6 @@
 
   <main id="main">
     <section class="corporate-hero" aria-labelledby="hero-title">
-      <div class="hero-atmosphere" aria-hidden="true">
-        <canvas id="brand-canvas" class="brand-canvas" tabindex="-1"></canvas>
-        <span class="hero-vignette"></span>
-        <span class="hero-grain"></span>
-      </div>
       <div class="container corporate-hero__grid">
         <div class="corporate-hero__copy" data-reveal>
           <p class="kicker">SUMMAVERICK / INTELLIGENT SYSTEMS</p>
@@ -78,6 +73,12 @@
           <p class="brand-caption"><span>Personal intelligence</span><span>Enterprise systems</span><span>Connected context</span></p>
         </div>
       </div>
+      <div class="hero-atmosphere" aria-hidden="true">
+        <canvas id="brand-canvas" class="brand-canvas" tabindex="-1" aria-hidden="true"></canvas>
+        <span class="hero-vignette"></span>
+        <span class="hero-grain"></span>
+      </div>
+      <button class="motion-toggle" type="button" data-motion-toggle aria-pressed="false" hidden>Pause ambient motion</button>
       <a class="hero-scroll" href="#vision"><span>Discover</span><span aria-hidden="true">↓</span></a>
     </section>
 
