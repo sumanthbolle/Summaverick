@@ -3234,14 +3234,36 @@ a.src-card__link:hover { border-color: var(--c-line-strong); }
 @keyframes orbit-c { from { transform: rotateX(48deg) rotateY(25deg) rotateZ(0deg); } to { transform: rotateX(48deg) rotateY(25deg) rotateZ(-360deg); } }
 
 /* The WebGL glass is drawn for a dark ground: on paper it is inverted, so its light lines read as ink. */
-:root[data-theme="light"] .brand-canvas { filter: invert(1) hue-rotate(180deg); }
-@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .brand-canvas { filter: invert(1) hue-rotate(180deg); } }
 .corporate-nav .theme-toggle { margin-right: .25rem; color: var(--corp-ink); opacity: .82; }
 .corporate-nav .theme-toggle:hover { color: var(--corp-ink); opacity: 1; }
 /* The logo renders are silver on black; on paper they are inverted (ink metal on white) so no dark disc shows. */
-:root[data-theme="light"] :is(.brand-stage, .brand-card, .product-orbit) img { filter: invert(1) hue-rotate(180deg) contrast(1.04); }
+:root[data-theme="light"] .brand-card img { filter: invert(1) hue-rotate(180deg) contrast(1.04); }
 @media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) :is(.brand-stage, .brand-card, .product-orbit) img { filter: invert(1) hue-rotate(180deg) contrast(1.04); }
+  :root:not([data-theme="dark"]) .brand-card img { filter: invert(1) hue-rotate(180deg) contrast(1.04); }
 }
-:root[data-theme="light"] .brand-stage { filter: drop-shadow(0 24px 40px color-mix(in srgb, black 10%, transparent)); }
-@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .brand-stage { filter: drop-shadow(0 24px 40px color-mix(in srgb, black 10%, transparent)); } }
+
+/* ---- Bands, spectrum lines and icon tiles -----------------------------
+   The dark bands paint their own ground (they carry the dark tokens in light
+   mode, see tokens.css). Grey sections are a flat grey on paper. */
+.corporate-page :is(.corporate-hero, .page-hero, .product-hero, .closing-cta, .trust-section) { background-color: var(--corp-bg); color: var(--c-text); }
+:root[data-theme="light"] .corporate-page .section-quiet { background: var(--c-bg-elev); }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .corporate-page .section-quiet { background: var(--c-bg-elev); } }
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .grad-rose, .grad-lime, .text-spectrum--rose, .text-spectrum--lime {
+    -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: transparent;
+    background-size: 100% 100%;
+  }
+  .grad-rose, .text-spectrum--rose { background-image: var(--grad-rose); }
+  .grad-lime, .text-spectrum--lime { background-image: var(--grad-lime); }
+  /* An inline run inside a gradient heading paints itself, not the heading's metal. */
+  :is(h1, h2) :is(.grad-rose, .grad-lime) { display: inline; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+}
+/* The numbered marks on principle cards become colour tiles, one gradient each. */
+.principle-mark { display: inline-grid; place-items: center; width: 2.6rem; height: 2.6rem; border-radius: .8rem; color: white; font-weight: 600; background: var(--grad-rose-bright); -webkit-text-fill-color: currentColor; }
+.principles-grid > :nth-child(2) .principle-mark { background: var(--grad-lime-bright); }
+.principles-grid > :nth-child(3) .principle-mark { background: var(--grad-cyan-bright); }
+.principles-grid > :nth-child(4) .principle-mark { background: var(--grad-warm-bright); }
+.corporate-page .principles-grid .principle-mark { color: white; -webkit-text-fill-color: white; font-size: .82rem; letter-spacing: .02em; }
+/* On paper, the product and technology sections take the grey ground, so white and grey alternate between the dark bands. */
+:root[data-theme="light"] .corporate-page :is(.product-section, .technology-section) { background: var(--c-bg-elev); }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .corporate-page :is(.product-section, .technology-section) { background: var(--c-bg-elev); } }

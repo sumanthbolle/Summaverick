@@ -48,9 +48,9 @@ describe("corporate content", () => {
   it("opens with the approved, immediately readable company proposition", () => {
     const home = text("public/index.html");
     expect(home).toContain("SUMMAVERICK / INTELLIGENT SYSTEMS");
-    expect(home).toContain(
-      "Intelligence for everyday life and enterprise work.",
-    );
+    // The headline reads as one sentence; its key words carry spectrum spans.
+    const h1 = (home.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/)?.[1] ?? "").replace(/<[^>]+>/g, "");
+    expect(h1).toBe("Intelligence for everyday life and enterprise work.");
     expect(home).toContain(
       "We build AI products and connected systems that help people understand information, make better decisions and get meaningful work done.",
     );
@@ -587,7 +587,7 @@ describe("corporate logos and motion", () => {
     }
     const story = text("public/assets/js/story.js");
     expect(story).toContain("prefers-reduced-motion: reduce");
-    for (const colour of ["cyan", "warm", "emerald"]) expect(story).toContain(`c: "${colour}"`);
+    for (const colour of ["cyan", "rose", "lime"]) expect(story).toContain(`c: "${colour}"`);
     expect(text("public/assets/js/corporate.js")).toContain("initStory()");
   });
 
@@ -634,5 +634,24 @@ describe("company page", () => {
     expect(html).toContain("How we work with organisations.");
     expect(html).toContain("Ways to work together.");
     for (const step of ["Discovery", "Pilot", "Production", "Continuous improvement"]) expect(html, step).toContain(step);
+  });
+});
+
+describe("corporate light appearance, after sumanthbolle.com", () => {
+  it("keeps the heroes, the trust band and the closing call dark on paper, and headings solid", () => {
+    const tokens = text("public/assets/css/tokens.css");
+    const band = ':is(.corporate-hero, .page-hero, .product-hero, .closing-cta, .trust-section)';
+    expect(tokens).toContain(`:root[data-theme="light"] .corporate-page ${band} {`);
+    expect(tokens).toContain(`:root:not([data-theme="dark"]) .corporate-page ${band} {`);
+    expect(tokens).toContain("--grad-head: linear-gradient(180deg, #1d1d1f 0%, #1d1d1f 100%);");
+  });
+
+  it("colours the key words of each headline with the rose and lime spectrum lines", () => {
+    const tokens = text("public/assets/css/tokens.css");
+    expect(tokens).toContain("--grad-rose-bright: linear-gradient(90deg, #fb7185, #f472b6, #c084fc);");
+    expect(tokens).toContain("--grad-lime-bright: linear-gradient(90deg, #60a5fa, #34d399, #a3e635);");
+    for (const page of ["index", "products", "everyday", "enterprise", "technology", "company", "contact"]) {
+      expect(text(`public/${page}.html`), page).toMatch(/<h1\b[^>]*>[^<]*<span class="grad-(?:rose|lime)">/);
+    }
   });
 });

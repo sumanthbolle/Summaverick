@@ -403,3 +403,94 @@
     --c-ink: #ffffff;
   }
 }
+
+/* ---- Spectrum lines (from sumanthbolle.com) ---------------------------
+   Two multicolour runs for key words in headlines and the typed stories: rose
+   (rose -> pink -> violet) and lime (blue -> green -> lime). Deep on paper,
+   bright on dark. */
+:root {
+  --grad-rose-bright: linear-gradient(90deg, #fb7185, #f472b6, #c084fc);
+  --grad-lime-bright: linear-gradient(90deg, #60a5fa, #34d399, #a3e635);
+  --grad-rose-deep: linear-gradient(90deg, #e11d48, #db2777, #9333ea);
+  --grad-lime-deep: linear-gradient(90deg, #2563eb, #059669, #4d7c0f);
+  --grad-rose: var(--grad-rose-deep);
+  --grad-lime: var(--grad-lime-deep);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --grad-rose: var(--grad-rose-bright); --grad-lime: var(--grad-lime-bright); }
+}
+:root[data-theme="dark"] { --grad-rose: var(--grad-rose-bright); --grad-lime: var(--grad-lime-bright); }
+
+/* ---- Corporate light: solid headings, and dark bands --------------------
+   On paper, headings are solid ink and secondary text Apple grey. The heroes,
+   the closing call and the trust band stay dark, as on sumanthbolle.com, so
+   the page alternates white, grey and black. The two copies (toggle, system)
+   must stay identical. */
+:root[data-theme="light"] .corporate-page {
+  --grad-head: linear-gradient(180deg, #1d1d1f 0%, #1d1d1f 100%);
+  --c-text-dim: #6e6e73;
+  --muted: #6e6e73;
+}
+:root[data-theme="light"] .corporate-page :is(.corporate-hero, .page-hero, .product-hero, .closing-cta, .trust-section) {
+  --corp-ink: #fff;
+  --corp-bg: #050608;
+  --corp-glass: #0a0a0d;
+  --corp-panel: #090a0e;
+  --corp-cyan-text: #8fe8ff;
+  --corp-magenta-text: #ff9be8;
+  --c-on-ink: #f4f4f7;
+  --c-on-ink-dim: #c6c6cf;
+  --c-on-ink-mute: #9a9aa6;
+  --c-ink: #0d0d11;
+  --c-text: #f5f5f7;
+  --c-text-dim: #a1a1a6;
+  --c-text-mute: #8e8e93;
+  --c-line: rgba(255, 255, 255, 0.12);
+  --c-line-strong: rgba(255, 255, 255, 0.2);
+  --text: #f5f5f7;
+  --muted: #a1a1a6;
+  --border: rgba(255, 255, 255, 0.12);
+  --canvas: #050608;
+  --grad-head: var(--grad-head-ink);
+  --grad-cyan: var(--grad-cyan-bright);
+  --grad-warm: var(--grad-warm-bright);
+  --grad-emerald: var(--grad-emerald-bright);
+  --grad-rose: var(--grad-rose-bright);
+  --grad-lime: var(--grad-lime-bright);
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .corporate-page {
+    --grad-head: linear-gradient(180deg, #1d1d1f 0%, #1d1d1f 100%);
+    --c-text-dim: #6e6e73;
+    --muted: #6e6e73;
+  }
+  :root:not([data-theme="dark"]) .corporate-page :is(.corporate-hero, .page-hero, .product-hero, .closing-cta, .trust-section) {
+    --corp-ink: #fff;
+    --corp-bg: #050608;
+    --corp-glass: #0a0a0d;
+    --corp-panel: #090a0e;
+    --corp-cyan-text: #8fe8ff;
+    --corp-magenta-text: #ff9be8;
+    --c-on-ink: #f4f4f7;
+    --c-on-ink-dim: #c6c6cf;
+    --c-on-ink-mute: #9a9aa6;
+    --c-ink: #0d0d11;
+    --c-text: #f5f5f7;
+    --c-text-dim: #a1a1a6;
+    --c-text-mute: #8e8e93;
+    --c-line: rgba(255, 255, 255, 0.12);
+    --c-line-strong: rgba(255, 255, 255, 0.2);
+    --text: #f5f5f7;
+    --muted: #a1a1a6;
+    --border: rgba(255, 255, 255, 0.12);
+    --canvas: #050608;
+    --grad-head: var(--grad-head-ink);
+    --grad-cyan: var(--grad-cyan-bright);
+    --grad-warm: var(--grad-warm-bright);
+    --grad-emerald: var(--grad-emerald-bright);
+    --grad-rose: var(--grad-rose-bright);
+    --grad-lime: var(--grad-lime-bright);
+    color-scheme: dark;
+  }
+}

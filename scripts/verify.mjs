@@ -72,7 +72,7 @@ const coreChecks = [
         "home is still the placeholder stub, not the product site"
       );
       assert(
-        text.includes("Intelligence for everyday life and enterprise work."),
+        text.replace(/<span class="grad-(?:rose|lime)">|<\/span>/g, "").includes("Intelligence for everyday life and enterprise work."),
         "home missing approved corporate headline"
       );
       assert(text.includes('href="/products"'), "home missing products path");
