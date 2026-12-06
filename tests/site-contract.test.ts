@@ -129,7 +129,62 @@ describe("visual system", () => {
   });
 });
 
-describe("discovery controls", () => {
+describe("metadata and discovery controls", () => {
+  it("publishes unique canonical and social metadata for each corporate page", () => {
+    const pages = [["/", "public/index.html"], ...corporatePages] as const;
+    const titles = new Set<string>();
+    const descriptions = new Set<string>();
+    for (const [route, page] of pages) {
+      const html = text(page);
+      const title = html.match(/<title>([^<]+)<\/title>/)?.[1];
+      const description = html.match(
+        /<meta\s+name="description"\s+content="([^"]+)"/,
+      )?.[1];
+      const canonical = html.match(
+        /<link\s+rel="canonical"\s+href="([^"]+)"/,
+      )?.[1];
+      expect(title, `${page} title`).toBeTruthy();
+      expect(description, `${page} description`).toBeTruthy();
+      expect(canonical, `${page} canonical`).toBe(
+        `https://summaverick.com${route === "/" ? "/" : route}`,
+      );
+      expect(html, `${page} Open Graph title`).toContain('property="og:title"');
+      expect(html, `${page} Open Graph description`).toContain(
+        'property="og:description"',
+      );
+      expect(html, `${page} Open Graph URL`).toContain('property="og:url"');
+      expect(html, `${page} Twitter card`).toContain('name="twitter:card"');
+      titles.add(title!);
+      descriptions.add(description!);
+    }
+    expect(titles.size).toBe(pages.length);
+    expect(descriptions.size).toBe(pages.length);
+  });
+
+  it("publishes one conservative Organization schema on the homepage", () => {
+    const home = text("public/index.html");
+    const scripts = [
+      ...home.matchAll(
+        /<script\s+type="application\/ld\+json">([\s\S]*?)<\/script>/g,
+      ),
+    ];
+    expect(scripts).toHaveLength(1);
+    const schema = JSON.parse(scripts[0]?.[1] ?? "{}");
+    expect(schema).toMatchObject({
+      "@context": "https://schema.org",
+      "@type": "Organization",
+      name: "Summaverick",
+      url: "https://summaverick.com/",
+      email: "hello@summaverick.com",
+    });
+    expect(schema).not.toHaveProperty("review");
+    expect(schema).not.toHaveProperty("aggregateRating");
+    expect(home).not.toContain('"@type":"SoftwareApplication"');
+    for (const [, page] of corporatePages) {
+      expect(text(page)).not.toContain('type="application/ld+json"');
+    }
+  });
+
   it("keeps experimental agents out of search indexing", () => {
     for (const page of ["public/ask.html", "public/research.html"]) {
       expect(text(page)).toMatch(

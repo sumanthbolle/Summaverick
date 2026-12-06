@@ -31,9 +31,21 @@ function assert(cond, msg) {
   if (!cond) throw new Error(msg);
 }
 
+const corporatePages = [
+  ["/products", "Products — Summaverick"],
+  ["/products/everyday", "Everyday — Personal intelligence by Summaverick"],
+  ["/enterprise", "Enterprise intelligence — Summaverick"],
+  ["/technology", "Technology — Summaverick"],
+  ["/company", "Company — Summaverick"],
+  ["/contact", "Contact — Summaverick"],
+  ["/insights", "Insights — Summaverick"],
+  ["/privacy", "Privacy — Summaverick"],
+  ["/terms", "Terms — Summaverick"],
+];
+
 const coreChecks = [
   {
-    name: "home page is the product site",
+    name: "home page is the corporate AI site",
     run: async () => {
       const res = await fetch(BASE + "/");
       assert(res.status === 200, `home status ${res.status}`);
@@ -45,9 +57,40 @@ const coreChecks = [
         "home is still the placeholder stub, not the product site"
       );
       assert(
-        /Learn\. Research\. Resolve/i.test(text),
-        "home missing product headline"
+        text.includes("Intelligence for everyday life and enterprise work."),
+        "home missing approved corporate headline"
       );
+      assert(text.includes('href="/products"'), "home missing products path");
+      assert(text.includes('href="/enterprise"'), "home missing enterprise path");
+    },
+  },
+  {
+    name: "corporate routes have unique HTML documents",
+    run: async () => {
+      for (const [path, title] of corporatePages) {
+        const res = await fetch(BASE + path);
+        assert(res.status === 200, `${path} status ${res.status}`);
+        const text = await res.text();
+        assert(text.includes(`<title>${title}</title>`), `${path} title mismatch`);
+        assert((text.match(/<h1\b/g) ?? []).length === 1, `${path} should have one h1`);
+        assert(text.includes(`https://summaverick.com${path}`), `${path} canonical missing`);
+      }
+    },
+  },
+  {
+    name: "discovery files expose only canonical corporate routes",
+    run: async () => {
+      const [robotsRes, sitemapRes] = await Promise.all([
+        fetch(BASE + "/robots.txt"),
+        fetch(BASE + "/sitemap.xml"),
+      ]);
+      assert(robotsRes.status === 200, `robots status ${robotsRes.status}`);
+      assert(sitemapRes.status === 200, `sitemap status ${sitemapRes.status}`);
+      const robots = await robotsRes.text();
+      const sitemap = await sitemapRes.text();
+      assert(robots.includes("https://summaverick.com/sitemap.xml"), "robots sitemap missing");
+      assert(!sitemap.includes("/ask"), "sitemap includes /ask experiment");
+      assert(!sitemap.includes("/research"), "sitemap includes /research experiment");
     },
   },
   {

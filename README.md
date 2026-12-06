@@ -1,19 +1,19 @@
-# summaverick
+# Summaverick
 
-Learning + tools platform for **summaverick.com** — quiz, blog, interviews,
-tutorials, UPSC, SkyFare (flights), metals, and ServiceNow research — built as a
-single Cloudflare **Worker with Static Assets**, backed by **D1** (relational),
-**R2** (long bodies / archives), and **KV** (hot config). The public homepage is
-the company site: Store apps, implementations, AI systems, product collaboration,
-and fine-tuning.
+Corporate website and preserved product-tools platform for **summaverick.com**.
+The public corporate surface presents Summaverick as an AI products and
+intelligent-systems company spanning personal intelligence, enterprise agentic
+systems, connected data and AI engineering. The same Cloudflare **Worker with
+Static Assets** continues to serve the existing quiz, library, tools and
+research routes, backed by **D1**, **R2** and **KV**.
 
 One origin serves both the HTML and the API, so there is **no CORS** and no
 `ALLOWED_ORIGIN` secret. Correct quiz answers are graded server-side and never
 shipped to the browser.
 
-> This repo is the learning/tools half of the estate. The personal brand stays
-> on `sumanthbolle.com` / `sumanthbolle.github.io`. Slugs here are kept identical
-> to the old paths so the old domain can 301 to them later (Phase 6).
+> The corporate website and the personal brand are separate surfaces. The
+> cinematic interaction language is adapted from `sumanthbolle.com`, while the
+> Summaverick logo, colours and Geist typography remain unchanged.
 
 ## Stack
 
@@ -70,7 +70,12 @@ Pretty URLs (also served as `*.html`):
 
 | Path | Product |
 |---|---|
-| `/` | Company home — Store apps, implementations, AI, product work, fine-tuning |
+| `/` | Corporate home — AI products and intelligent systems |
+| `/products` · `/products/everyday` | Product portfolio and Everyday direction |
+| `/enterprise` | Governed enterprise intelligence systems |
+| `/technology` · `/technology/connectors` | Architecture and illustrative connectors |
+| `/company` · `/contact` · `/insights` | Company, enquiries and published thinking |
+| `/privacy` · `/terms` | Corporate legal information |
 | `/ask` | Research agent (full page) |
 | `/quiz` | ServiceNow quiz |
 | `/learn` · `/interviews` · `/article/:slug` | Library |
@@ -83,6 +88,10 @@ Pretty URLs (also served as `*.html`):
 | `/search` | Full-text search |
 
 The Python advocacy MVP in `summaverick/` still runs offline (`bash scripts/demo.sh`). The live site streams the same loop from `POST/GET /api/advocate/demo`.
+
+`/ask` and `/research` remain operational but are intentionally absent from the
+corporate navigation and marked `noindex, nofollow` pending an owner decision on
+their long-term route disposition.
 
 ## First-time cloud setup
 
