@@ -1,13 +1,14 @@
 // Shared chrome, API helper, and tiny DOM utils for every summaverick page.
 
 export const LINKS = [
-  { href: "/", id: "home", label: "Home", icon: "home" },
-  { href: "/learn", id: "learn", label: "Guides", icon: "learn" },
-  { href: "/ask-summaverick", id: "ask", label: "Meet Summaverick", icon: "ask" },
-  { href: "/research", id: "research", label: "Research", icon: "research" },
+  { href: "/products", id: "products", label: "Products" },
+  { href: "/enterprise", id: "enterprise", label: "Enterprise" },
+  { href: "/technology", id: "technology", label: "Technology" },
+  { href: "/company", id: "company", label: "Company" },
+  { href: "/ask-summaverick", id: "ask", label: "Meet Summaverick" },
 ];
 
-const CONTACT_HREF = "/#contact";
+const CONTACT_HREF = "/contact";
 
 export const $ = (id) => document.getElementById(id);
 
@@ -64,29 +65,6 @@ export function articleHref(slug) {
   return "/article/" + encodeURIComponent(slug);
 }
 
-function icon(name) {
-  const paths = {
-    home: "M4 12 L12 4 L20 12 V20 H15 V14 H9 V20 H4 Z",
-    learn: "M4 7 L12 4 L20 7 V17 L12 20 L4 17 Z M12 4 V20",
-    ask: "M4 5 H20 V16 H10 L6 20 V16 H4 Z",
-    research: "M11 11 m-6 0 a6 6 0 1 0 12 0 a6 6 0 1 0 -12 0 M15 15 L20 20",
-  };
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("width", "18");
-  svg.setAttribute("height", "18");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "1.8");
-  svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("aria-hidden", "true");
-  const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  p.setAttribute("d", paths[name] || paths.home);
-  svg.append(p);
-  return svg;
-}
-
 function currentPath() {
   const p = location.pathname.replace(/\/+$/, "") || "/";
   if (p.endsWith(".html")) return p.replace(/\.html$/, "") || "/";
@@ -134,27 +112,18 @@ export function mountChrome({ active } = {}) {
       links.append(a);
     }
     const end = el("div", { class: "nav-end" });
-    end.append(el("a", { class: "btn primary", href: CONTACT_HREF, text: "Build with us" }));
+    end.append(el("a", { class: "btn primary", href: CONTACT_HREF, text: "Get in touch" }));
     header.append(brand, links, end);
   }
 
-  if (tabbar && !tabbar.dataset.ready) {
-    tabbar.className = "tabbar";
-    tabbar.dataset.ready = "1";
-    tabbar.setAttribute("aria-label", "Primary");
-    for (const t of LINKS) {
-      const a = el("a", { href: t.href });
-      if (isActive(t.href, path) || active === t.id) a.setAttribute("aria-current", "page");
-      a.append(icon(t.icon), el("span", { text: t.id === "ask" ? "Summaverick" : t.label }));
-      tabbar.append(a);
-    }
-  }
+  // The bottom tab bar duplicated the header on phones (the site has one header everywhere): removed.
+  if (tabbar) tabbar.remove();
 
   if (footer && !footer.dataset.ready) {
     footer.className = "site-foot";
     footer.dataset.ready = "1";
     const nav = el("nav", { attrs: { "aria-label": "Footer" } });
-    for (const l of [...LINKS, { href: CONTACT_HREF, label: "Build with us" }]) {
+    for (const l of [...LINKS, { href: CONTACT_HREF, label: "Get in touch" }]) {
       nav.append(el("a", { href: l.href, text: l.label }));
     }
     footer.append(

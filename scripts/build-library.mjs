@@ -144,50 +144,15 @@ function head({ title, description, canonical }) {
 }
 
 function header(active) {
-  const link = (href, id, label) =>
-    `<a href="${href}"${active === id ? ' aria-current="page"' : ""}>${label}</a>`;
-  return `<body>
+  // The site header shared with the corporate pages (same links, menu and appearance toggle).
+  const current = { learn: "/learn", research: "/research", "ask-summaverick": "/ask-summaverick" }[active];
+  let chrome = `<header class="nav corporate-nav" id="nav"><a class="nav-brand" href="/" aria-label="Summaverick — home"><img class="brand-logo" src="/assets/img/summaverick-mark.webp" alt="" width="128" height="128" /><span class="brand-word">Summaverick</span></a><nav class="nav-links" aria-label="Primary"><a href="/products">Products</a><a href="/enterprise">Enterprise</a><a href="/technology">Technology</a><a href="/company">Company</a><a href="/ask-summaverick">Meet Summaverick</a></nav><div class="nav-actions"><a class="btn btn-primary nav-cta" href="/contact">Get in touch</a><button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch to dark appearance"><svg class="theme-icon theme-icon--moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" /></svg><svg class="theme-icon theme-icon--sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg></button><button class="nav-toggle" id="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-panel"><span class="nav-toggle-bars" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button></div></header>
+  <div class="nav-panel" id="nav-panel" hidden><nav aria-label="Mobile"><a href="/products">Products</a><a href="/products/everyday">Everyday</a><a href="/enterprise">Enterprise</a><a href="/technology">Technology</a><a href="/company">Company</a><a href="/ask-summaverick">Meet Summaverick</a><a href="/contact">Get in touch</a></nav></div>`;
+  if (current) chrome = chrome.replaceAll(`<a href="${current}">`, `<a href="${current}" aria-current="page">`);
+  return `<body class="site-chrome">
   <a class="skip" href="#main">Skip to content</a>
 
-  <header class="nav" id="nav">
-    <a class="nav-brand" href="/" aria-label="Summaverick Group — home">
-      ${BRAND_MARK(26, 28)}
-      <span>Summaverick</span>
-    </a>
-    <nav class="nav-links" id="nav-links" aria-label="Primary">
-      ${link("/#build", "", "What we build")}
-      ${link("/#examples", "", "Examples")}
-      ${link("/#how-we-work", "", "How we work")}
-      ${link("/#about", "", "About")}
-      ${link("/ask-summaverick", "ask-summaverick", "Meet Summaverick")}
-      ${link("/research", "research", "Research")}
-      ${link("/learn", "learn", "Resources")}
-    </nav>
-    <div class="nav-actions">
-      <a class="btn btn-primary" href="/contact">Build with us</a>
-      <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch to dark appearance">
-        <svg class="theme-icon theme-icon--moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" /></svg>
-        <svg class="theme-icon theme-icon--sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
-      </button>
-      <button class="nav-toggle" id="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-panel">
-        <span class="nav-toggle-bars" aria-hidden="true"></span><span class="visually-hidden">Menu</span>
-      </button>
-    </div>
-  </header>
-
-  <div class="nav-panel" id="nav-panel" hidden>
-    <nav aria-label="Mobile">
-      <a href="/products">What we build</a>
-      <a href="/enterprise">Examples</a>
-      <a href="/technology">How we work</a>
-      <a href="/technology/connectors">Platforms</a>
-      <a href="/company">About</a>
-      <a href="/learn">Guides</a>
-      <a href="/ask-summaverick">Meet Summaverick</a>
-      <a href="/research">ServiceNow research</a>
-      <a href="/contact">Build with us</a>
-    </nav>
-  </div>`;
+  ${chrome}`;
 }
 
 function footer() {
