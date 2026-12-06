@@ -45,6 +45,18 @@ h4 { font-size: var(--step-1); letter-spacing: var(--tracking-snug); line-height
 
 p { text-wrap: pretty; }
 
+.corporate-page h1,
+.corporate-page h2,
+.corporate-page h3 {
+  text-wrap: balance;
+}
+
+.corporate-page p,
+.corporate-page li,
+.corporate-page a {
+  overflow-wrap: anywhere;
+}
+
 .lead {
   font-size: var(--step-1);
   line-height: var(--leading-snug);

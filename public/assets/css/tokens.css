@@ -56,6 +56,32 @@
   --c-bad:           #d23842;
   --c-bad-soft:      rgba(210, 56, 66, 0.12);
 
+  /* ---- Corporate semantic aliases ------------------------------------
+   * These extend the existing identity; they do not replace it. Spectral
+   * values are sampled from the approved logo/reflection language and are
+   * reserved for light, selected type and one connected-system path. */
+  --brand-primary: var(--c-accent);
+  --brand-secondary: var(--c-text-dim);
+  --brand-gradient: linear-gradient(110deg, #f4f4f7 5%, #8fdfff 38%, #f4f4f7 58%, #ff8ee7 92%);
+  --canvas: var(--c-bg);
+  --surface: var(--c-surface);
+  --text: var(--c-text);
+  --muted: var(--c-text-dim);
+  --border: var(--c-line);
+  --focus: var(--c-accent);
+  --light-cyan: #33d6ff;
+  --light-magenta: #ff4fd8;
+  --spectral-gradient: linear-gradient(90deg, #33d6ff 0%, #ffffff 48%, #ff4fd8 100%);
+  --motion-fast: var(--dur-fast);
+  --motion-reveal: 560ms;
+  /* Corporate pages are dark-only: their surfaces and ink. */
+  --corp-ink: #fff;
+  --corp-bg: #050608;
+  --corp-glass: #0a0a0d;
+  --corp-panel: #090a0e;
+  --corp-cyan-text: #8fe8ff;
+  --corp-magenta-text: #ff9be8;
+
   /* ---- Type -----------------------------------------------------------
      Geist for text, Geist Mono for traces and data. Two families, per HIG
      "Typography > Conveying hierarchy". */

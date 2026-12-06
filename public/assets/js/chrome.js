@@ -95,6 +95,9 @@ function initReveals() {
 
 export function initChrome() {
   const nav = $("#nav");
+  const mast = document.querySelector(
+    ".masthead, .corporate-hero, .page-hero, .product-hero",
+  );
   const onScroll = () => {
     const y = window.scrollY;
     nav?.setAttribute("data-scrolled", String(y > 8));
@@ -192,6 +195,18 @@ function initMobileNav() {
     if (e.key === "Escape" && document.body.hasAttribute("data-nav-open")) {
       setOpen(false);
       btn.focus();
+    }
+    if (e.key === "Tab" && document.body.hasAttribute("data-nav-open")) {
+      const links = [...panel.querySelectorAll("a[href]")];
+      const first = links[0];
+      const last = links[links.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last?.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first?.focus();
+      }
     }
   });
 }

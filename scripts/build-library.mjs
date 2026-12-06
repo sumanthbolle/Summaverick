@@ -164,7 +164,7 @@ function header(active) {
       ${link("/learn", "learn", "Resources")}
     </nav>
     <div class="nav-actions">
-      <a class="btn btn-primary" href="/#contact">Build with us</a>
+      <a class="btn btn-primary" href="/contact">Build with us</a>
       <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch to dark appearance">
         <svg class="theme-icon theme-icon--moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" /></svg>
         <svg class="theme-icon theme-icon--sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
@@ -177,21 +177,21 @@ function header(active) {
 
   <div class="nav-panel" id="nav-panel" hidden>
     <nav aria-label="Mobile">
-      <a href="/#build">What we build</a>
-      <a href="/#examples">Examples</a>
-      <a href="/#how-we-work">How we work</a>
-      <a href="/#platforms">Platforms</a>
-      <a href="/#about">About</a>
+      <a href="/products">What we build</a>
+      <a href="/enterprise">Examples</a>
+      <a href="/technology">How we work</a>
+      <a href="/technology/connectors">Platforms</a>
+      <a href="/company">About</a>
       <a href="/learn">Guides</a>
       <a href="/ask-summaverick">Meet Summaverick</a>
       <a href="/research">ServiceNow research</a>
-      <a href="/#contact">Build with us</a>
+      <a href="/contact">Build with us</a>
     </nav>
   </div>`;
 }
 
 function footer() {
-  return `  <footer class="footer"><div class="container footer-cols"><div class="footer-brand"><div class="footer-brand__mark">${BRAND_MARK(30, 32)}<span>Summaverick Group</span></div><p>Personal assistants and enterprise agents, built for mobile, web, and business platforms.</p></div><div><p class="footer-head">Explore</p><ul><li><a href="/#build">What we build</a></li><li><a href="/#examples">Examples</a></li><li><a href="/#how-we-work">How we work</a></li><li><a href="/#about">About</a></li></ul></div><div><p class="footer-head">Resources</p><ul><li><a href="/learn">Guides</a></li><li><a href="/ask-summaverick">Meet Summaverick</a></li><li><a href="/research">ServiceNow research</a></li></ul></div><div><p class="footer-head">Company</p><ul><li><a href="/#contact">Build with us</a></li><li><a href="/#about">About Summaverick</a></li><li><a href="${esc(linkedinHref)}" data-brand="linkedin">LinkedIn</a></li></ul></div></div><div class="container footer-legal"><p>© <span data-year>2026</span> SUMMAVERICK LLP.</p></div></footer>
+  return `  <footer class="footer"><div class="container footer-cols"><div class="footer-brand"><div class="footer-brand__mark">${BRAND_MARK(30, 32)}<span>Summaverick Group</span></div><p>Personal assistants and enterprise agents, built for mobile, web, and business platforms.</p></div><div><p class="footer-head">Explore</p><ul><li><a href="/products">What we build</a></li><li><a href="/enterprise">Examples</a></li><li><a href="/technology">How we work</a></li><li><a href="/company">About</a></li></ul></div><div><p class="footer-head">Resources</p><ul><li><a href="/learn">Guides</a></li><li><a href="/ask-summaverick">Meet Summaverick</a></li><li><a href="/research">ServiceNow research</a></li></ul></div><div><p class="footer-head">Company</p><ul><li><a href="/contact">Build with us</a></li><li><a href="/company">About Summaverick</a></li><li><a href="${esc(linkedinHref)}" data-brand="linkedin">LinkedIn</a></li></ul></div></div><div class="container footer-legal"><p>© <span data-year>2026</span> SUMMAVERICK LLP.</p></div></footer>
 
   <script type="module" src="/assets/js/boot.js"></script>
 </body>

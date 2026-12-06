@@ -18,6 +18,8 @@
       "/quiz*", "/tools*", "/flights*", "/metals*", "/upsc*", "/advocate*", "/signin*",
       "/interviews*", "/search*",
       "/article/*",
+      // Corporate pretty paths with no file of their own (src/index.ts PAGES).
+      "/products/everyday", "/technology/connectors",
       "/admin/*"
     ]
   },

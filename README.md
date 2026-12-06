@@ -1,16 +1,18 @@
-# summaverick
+# Summaverick
 
-Company site for **summaverick.com** — the Summaverick Group portfolio, the
-Meet Summaverick assistant, ServiceNow research, and the essay library — built
-as a single Cloudflare **Worker with Static Assets**, backed by **D1**
-(relational), **R2** (long bodies / archives), and **KV** (hot config).
+Corporate website for **summaverick.com**. The public corporate surface presents
+Summaverick as an AI products and intelligent-systems company spanning personal
+intelligence, enterprise agentic systems, connected data and AI engineering. The
+same Cloudflare **Worker with Static Assets** serves the Meet Summaverick
+assistant, ServiceNow research, the essay library and the Summaverick Everyday
+privacy and support pages, backed by **D1**, **R2** and **KV**.
 
 One origin serves both the HTML and the API, so there is **no CORS** and no
 `ALLOWED_ORIGIN` secret.
 
-> This repo is the learning/tools half of the estate. The personal brand stays
-> on `sumanthbolle.com` / `sumanthbolle.github.io`. Slugs here are kept identical
-> to the old paths so the old domain can 301 to them later (Phase 6).
+> The corporate website and the personal brand are separate surfaces. The
+> cinematic interaction language is adapted from `sumanthbolle.com`, while the
+> Summaverick logo, colours and Geist typography remain unchanged.
 
 ## Stack
 
@@ -66,7 +68,13 @@ Pretty URLs (also served as `*.html`):
 
 | Path | Product |
 |---|---|
-| `/` | Company home — Store apps, implementations, AI, product work, fine-tuning |
+| `/` | Corporate home — AI products and intelligent systems |
+| `/products` · `/products/everyday` | Product portfolio and Everyday direction |
+| `/enterprise` | Governed enterprise intelligence systems |
+| `/technology` · `/technology/connectors` | Architecture and illustrative connectors |
+| `/company` · `/contact` · `/insights` | Company, enquiries and published thinking |
+| `/privacy` · `/terms` | Corporate legal information |
+| `/everyday/privacy` · `/everyday/support` | Summaverick Everyday (iPhone app) privacy policy and support — linked from the app and App Store Connect |
 | `/learn` · `/article/:slug` | Essay library |
 | `/ask-summaverick` | Meet Summaverick — general-purpose AI chat with citations, follow-ups, three answer depths, local chat history, and trending widgets |
 | `/research` | Summaverick Research for ServiceNow — chat assistant with streamed, cited answers and follow-ups (`/ask` redirects here) |
@@ -78,6 +86,10 @@ interview articles redirect to `/learn` (see `src/index.ts` and
 API remain for the existing publisher workflow.
 
 The Python advocacy MVP in `summaverick/` still runs offline (`bash scripts/demo.sh`).
+
+`/ask` and `/research` remain operational but are intentionally absent from the
+corporate navigation and marked `noindex, nofollow` pending an owner decision on
+their long-term route disposition.
 
 ## First-time cloud setup
 

@@ -1,12 +1,275 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, URL } from "node:url";
 import { describe, expect, it } from "vitest";
 
-const root = fileURLToPath(new URL("../", import.meta.url));
-const text = (path: string) => readFileSync(resolve(root, path), "utf8");
-const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
+const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const file = (path: string) => readFileSync(resolve(root, path));
+const text = (path: string) => file(path).toString("utf8");
+const optionalText = (path: string) =>
+  existsSync(resolve(root, path)) ? text(path) : "";
+/** Hash of a file's bytes. */
+const sha256 = (path: string) =>
+  createHash("sha256").update(file(path)).digest("hex");
+/** Hash of a string. */
+const sha256Of = (value: string) => createHash("sha256").update(value).digest("hex");
+
+const corporatePages = [
+  ["/products", "public/products.html"],
+  ["/products/everyday", "public/everyday.html"],
+  ["/enterprise", "public/enterprise.html"],
+  ["/technology", "public/technology.html"],
+  ["/company", "public/company.html"],
+  ["/contact", "public/contact.html"],
+  ["/insights", "public/insights.html"],
+  ["/privacy", "public/privacy.html"],
+  ["/terms", "public/terms.html"],
+] as const;
+
+describe("brand lock", () => {
+  it("keeps every approved Summaverick logo file byte-for-byte unchanged (the metallic S, f502679)", () => {
+    expect(sha256("public/assets/img/summaverick-logo.png")).toBe(
+      "26c3771f1c2083870ae1bde046ba125eeccd7b11b44e5f1f672b59b92241d4b3",
+    );
+    expect(sha256("public/assets/img/summaverick-logo.webp")).toBe(
+      "924dd5df81cad8b07ff314ee1ed0aa2a0c5b0d5eafc212a3edcb8a599a82e0d1",
+    );
+    expect(sha256("public/assets/img/summaverick-mark.png")).toBe(
+      "6d14a6d71f018bea35c261c25284c9fed1f333232c63f43c1ab062dfa848e42b",
+    );
+    expect(sha256("public/assets/img/summaverick-mark.webp")).toBe(
+      "0c2eb2f9148a4d934ef533aaefc56f4feb200179c90a251ad8083da0b84c92e2",
+    );
+  });
+});
+
+describe("corporate content", () => {
+  it("opens with the approved, immediately readable company proposition", () => {
+    const home = text("public/index.html");
+    expect(home).toContain("SUMMAVERICK / INTELLIGENT SYSTEMS");
+    expect(home).toContain(
+      "Intelligence for everyday life and enterprise work.",
+    );
+    expect(home).toContain(
+      "We build AI products and connected systems that help people understand information, make better decisions and get meaningful work done.",
+    );
+    expect(home.match(/<h1\b/g) ?? []).toHaveLength(1);
+    expect(home).toContain('href="/products"');
+    expect(home).toContain('href="/enterprise"');
+  });
+
+  it("keeps experimental research out of the corporate header", () => {
+    const home = text("public/index.html");
+    const header = home.match(/<header\b[\s\S]*?<\/header>/)?.[0] ?? "";
+    expect(header).toContain("Products");
+    expect(header).toContain("Enterprise");
+    expect(header).toContain("Technology");
+    expect(header).toContain("Company");
+    expect(header).not.toMatch(/href="\/(?:ask|research)"/);
+  });
+});
+
+describe("corporate routes", () => {
+  it.each(corporatePages)("serves %s from %s", (route, page) => {
+    expect(existsSync(resolve(root, page)), `${page} should exist`).toBe(true);
+    expect(text("src/index.ts")).toContain(`"${route}":`);
+  });
+
+  it("keeps every legacy route either served or redirected", () => {
+    const worker = text("src/index.ts");
+    // Live product pages are still served…
+    for (const route of ["/research", "/learn", "/ask-summaverick"]) expect(worker).toContain(`"${route}":`);
+    // …and retired ones redirect to their permanent home (master's REDIRECTS).
+    expect(worker).toContain('"/ask": "/research"');
+    for (const route of ["/quiz", "/tools", "/flights", "/metals", "/upsc", "/advocate", "/signin", "/interviews", "/search"]) {
+      expect(worker).toContain(`"${route}"`);
+    }
+  });
+
+});
+
+describe("visual system", () => {
+  it("exposes the approved semantic aliases and safe motion fallbacks", () => {
+    const tokens = text("public/assets/css/tokens.css");
+    const site = text("public/assets/css/site.css");
+    for (const token of [
+      "--brand-primary",
+      "--brand-secondary",
+      "--brand-gradient",
+      "--canvas",
+      "--surface",
+      "--text",
+      "--muted",
+      "--border",
+      "--focus",
+      "--light-cyan",
+      "--light-magenta",
+      "--spectral-gradient",
+      "--motion-fast",
+      "--motion-reveal",
+    ]) {
+      expect(tokens).toContain(token);
+    }
+    expect(site).toContain("@media (prefers-reduced-motion: reduce)");
+    expect(site).toContain("@media (max-width: 720px)");
+    expect(site).toContain(".corporate-hero");
+    expect(site).toContain(".architecture-flow");
+    expect(site).toMatch(/\.btn[\s\S]*?min-height:\s*44px/);
+    expect(site).toContain(":focus-visible");
+    expect(site).toContain(".motion-ready [data-reveal]");
+    expect(site).toMatch(
+      /@media \(max-width: 720px\)[\s\S]*?\.architecture-flow[\s\S]*?grid-template-columns:\s*1fr/,
+    );
+  });
+
+  it("keeps mobile corporate navigation usable without JavaScript", () => {
+    const pages = ["public/index.html", ...corporatePages.map(([, page]) => page)];
+    for (const page of pages) {
+      expect(text(page), page).toContain(
+        '<noscript><link rel="stylesheet" href="/assets/css/no-script.css" /></noscript>',
+      );
+    }
+    const fallback = optionalText("public/assets/css/no-script.css");
+    expect(fallback).toMatch(
+      /@media \(max-width: 860px\)[\s\S]*?\.corporate-nav \.nav-links\s*\{[\s\S]*?display:\s*flex/,
+    );
+    expect(fallback).toMatch(/\.corporate-nav \.nav-cta[\s\S]*?display:\s*inline-flex/);
+    expect(fallback).toContain(".corporate-page main");
+  });
+
+  it("uses approved public status language and records the complete brand hash", () => {
+    expect(text("public/everyday.html")).not.toContain(">To verify<");
+    expect(text("docs/brand-audit.md")).toContain(
+      "11c73c4271784569afa5ca1ebcb91aee5ca02116594eaa4378af58481e437c4a",
+    );
+  });
+});
+
+describe("metadata and discovery controls", () => {
+  it("publishes unique canonical and social metadata for each corporate page", () => {
+    const pages = [["/", "public/index.html"], ...corporatePages] as const;
+    const titles = new Set<string>();
+    const descriptions = new Set<string>();
+    for (const [route, page] of pages) {
+      const html = text(page);
+      const title = html.match(/<title>([^<]+)<\/title>/)?.[1];
+      const description = html.match(
+        /<meta\s+name="description"\s+content="([^"]+)"/,
+      )?.[1];
+      const canonical = html.match(
+        /<link\s+rel="canonical"\s+href="([^"]+)"/,
+      )?.[1];
+      expect(title, `${page} title`).toBeTruthy();
+      expect(description, `${page} description`).toBeTruthy();
+      expect(canonical, `${page} canonical`).toBe(
+        `https://summaverick.com${route === "/" ? "/" : route}`,
+      );
+      expect(html, `${page} Open Graph title`).toContain('property="og:title"');
+      expect(html, `${page} Open Graph description`).toContain(
+        'property="og:description"',
+      );
+      expect(html, `${page} Open Graph URL`).toContain('property="og:url"');
+      expect(html, `${page} Twitter card`).toContain('name="twitter:card"');
+      titles.add(title!);
+      descriptions.add(description!);
+    }
+    expect(titles.size).toBe(pages.length);
+    expect(descriptions.size).toBe(pages.length);
+  });
+
+  it("publishes one conservative Organization schema on the homepage", () => {
+    const home = text("public/index.html");
+    const scripts = [
+      ...home.matchAll(
+        /<script\s+type="application\/ld\+json">([\s\S]*?)<\/script>/g,
+      ),
+    ];
+    expect(scripts).toHaveLength(1);
+    const schema = JSON.parse(scripts[0]?.[1] ?? "{}");
+    expect(schema).toMatchObject({
+      "@context": "https://schema.org",
+      "@type": "Organization",
+      name: "Summaverick",
+      url: "https://summaverick.com/",
+      email: "hello@summaverick.com",
+    });
+    expect(schema).not.toHaveProperty("review");
+    expect(schema).not.toHaveProperty("aggregateRating");
+    expect(home).not.toContain('"@type":"SoftwareApplication"');
+    for (const [, page] of corporatePages) {
+      expect(text(page)).not.toContain('type="application/ld+json"');
+    }
+  });
+
+
+  it("publishes explicit robots and canonical sitemap files", () => {
+    expect(optionalText("public/robots.txt")).toContain(
+      "Sitemap: https://summaverick.com/sitemap.xml",
+    );
+    const sitemap = optionalText("public/sitemap.xml");
+    expect(sitemap).toContain("https://summaverick.com/products/everyday");
+    // /ask is retired (it redirects to /research); the Everyday app's pages must stay listed.
+    expect(sitemap).not.toContain("https://summaverick.com/ask<");
+    expect(sitemap).toContain("https://summaverick.com/everyday/privacy");
+    expect(sitemap).toContain("https://summaverick.com/everyday/support");
+  });
+});
+
+describe("motion safety", () => {
+  it("ships local progressive-enhancement modules without a CDN dependency", () => {
+    expect(existsSync(resolve(root, "public/assets/js/corporate.js"))).toBe(true);
+    expect(existsSync(resolve(root, "public/assets/js/hero-scene.js"))).toBe(true);
+    expect(
+      existsSync(resolve(root, "public/assets/vendor/three.module.min.js")),
+    ).toBe(true);
+    expect(text("public/index.html")).not.toMatch(
+      /(?:cdn\.jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com)/,
+    );
+  });
+
+  it("keeps the approved static hero available before decorative WebGL", () => {
+    const home = text("public/index.html");
+    expect(home.indexOf("summaverick-logo.webp")).toBeLessThan(
+      home.indexOf('id="brand-canvas"'),
+    );
+    expect(home).toMatch(/<canvas[^>]+id="brand-canvas"[^>]+aria-hidden="true"/);
+    expect(home).toContain('data-motion-toggle');
+  });
+
+  it("bypasses or pauses motion for user, device, and lifecycle signals", () => {
+    const corporate = optionalText("public/assets/js/corporate.js");
+    const scene = optionalText("public/assets/js/hero-scene.js");
+    expect(corporate).toContain("prefers-reduced-motion");
+    expect(corporate).toContain("saveData");
+    expect(corporate).toContain("IntersectionObserver");
+    expect(scene).toContain("visibilitychange");
+    expect(scene).toContain("webglcontextlost");
+    expect(scene).toMatch(/Math\.min\([^\n]+1\.5/);
+    expect(scene).toContain("cancelAnimationFrame");
+    expect(scene).toContain("renderer.dispose()");
+    expect(scene).toContain("ACESFilmicToneMapping");
+    expect(scene).toContain("SRGBColorSpace");
+  });
+});
+
+describe("interaction safety", () => {
+  it("runs an explicit, truthful and repeatable illustrative workflow", () => {
+    const corporate = optionalText("public/assets/js/corporate.js");
+    for (const signal of [
+      "data-agent-run",
+      "data-agent-status",
+      "is-active",
+      "is-complete",
+      "No external systems are contacted",
+    ]) {
+      expect(corporate).toContain(signal);
+    }
+    expect(text("public/enterprise.html")).toContain(
+      "This sample scenario is illustrative and uses no live system or customer data.",
+    );
+  });
+});
 
 describe("migrated library source", () => {
   it("keeps the exact committed post and interview snapshots", () => {
@@ -15,22 +278,12 @@ describe("migrated library source", () => {
 
     expect(JSON.parse(posts)).toHaveLength(52);
     expect(JSON.parse(interviews)).toHaveLength(57);
-    expect(sha256(posts)).toBe("7c4de8c1949f041e367b8786b2fabaeec6b7368b916e2b344f37deefc92ef6c1");
-    expect(sha256(interviews)).toBe("61d36961009076a88021849668fe99c7302afe1b911cca774e1c340ff53c28b5");
+    expect(sha256Of(posts)).toBe("7c4de8c1949f041e367b8786b2fabaeec6b7368b916e2b344f37deefc92ef6c1");
+    expect(sha256Of(interviews)).toBe("61d36961009076a88021849668fe99c7302afe1b911cca774e1c340ff53c28b5");
   });
 });
 
 describe("Homepage public contract", () => {
-  it("ships the approved brand assets and accessible motion fallback", () => {
-    const home = text("public/index.html");
-    const css = text("public/assets/css/site.css");
-
-    // The mark is inline SVG so it takes the theme's ink in both appearances.
-    expect(home).toContain('class="brand-mark"');
-    expect(home).not.toContain("summaverick-uncontained-sum.svg");
-    expect(home).not.toContain("sumanth-reveal-v1.png");
-    expect(css).toContain("@media (prefers-reduced-motion: reduce)");
-  });
 
   it("points every icon slot at the current mark", () => {
     for (const page of ["public/index.html", "public/research.html", "public/learn.html", "public/404.html"]) {
@@ -81,123 +334,11 @@ describe("Homepage public contract", () => {
     }
   });
 
-  it("states the offer, both audiences and mobile in the first screen", () => {
-    const home = text("public/index.html");
 
-    const hero = home.slice(home.indexOf('id="top"'), home.indexOf('id="rag"'));
-    expect(hero).toContain("A software studio for AI agents.");
-    // Both audiences, and mobile, are named before the first scroll.
-    expect(hero).toContain("a personal assistant on someone's");
-    expect(hero).toContain("phone, a mobile experience");
-    expect(hero).toContain("an enterprise agent wired into ServiceNow");
-    expect(hero).toContain(">Build with us<");
-    expect(hero).toContain('href="#rag">Explore RAG assistants<');
-    expect(home).toContain("Personal assistants and enterprise agents");
-    // The hero must not depend on the illustration or on any animation.
-    expect(hero).toContain("<h1");
-    expect(hero).not.toContain("data-reveal");
-  });
 
-  it("alternates the headline between Super Intelligence and the brand, resting on the brand", () => {
-    const home = text("public/index.html");
-    const css = text("public/assets/css/site.css");
-    const boot = text("public/assets/js/boot.js");
-    const cycle = text("public/assets/js/hero-headline.js");
 
-    const h1 = home.slice(home.indexOf("<h1"), home.indexOf("</h1>"));
-    expect(h1).toContain("Meet");
-    expect(h1).toContain('class="supermark__word text-spectrum">Super<');
-    expect(h1).toContain("Intelligence");
-    expect(h1).toContain("Summaverick");
-    // The spectrum face is decorative; assistive tech reads "Meet Summaverick."
-    expect(h1).toMatch(/data-face-super aria-hidden="true"/);
-    expect(h1).not.toMatch(/data-face-brand[^>]*aria-hidden/);
-    // The brand face is the stylesheet default; only a script sets the other.
-    expect(css).toContain(".hero-headline__face--super,\n.hero-headline__mark[data-face=\"super\"] .hero-headline__face--brand {\n  opacity: 0;");
-    expect(boot).toContain("initHeroHeadline(initGlassmark())");
-    expect(cycle).toContain('reduce.addEventListener("change"');
-    expect(cycle).toContain("visibilitychange");
-  });
 
-  it("gives every greeting script room and a face of its own", () => {
-    const css = text("public/assets/css/site.css");
-    const greeting = text("public/assets/js/greeting.js");
 
-    // The spectrum paints only inside the box, so the box must cover the
-    // marks that Telugu, Devanagari and Arabic put above and below the line.
-    const word = css.slice(css.indexOf(".hello__word {"), css.indexOf(".hello__word:lang(te)"));
-    expect(word).toMatch(/padding: 0\.\d+em 0\.\d+em;/);
-    expect(word).toMatch(/margin: -0\.\d+em -0\.\d+em;/);
-    for (const lang of ["te", "hi", "ar", "ja", "ko"]) {
-      expect(css, `no font for :lang(${lang})`).toContain(`.hello__word:lang(${lang}) {`);
-      expect(greeting, `greeting without lang ${lang}`).toContain(`lang: "${lang}"`);
-    }
-    expect(greeting).toContain('el.setAttribute("lang", g.lang)');
-  });
-
-  it("offers next-generation RAG assistants to founders and CTOs", () => {
-    const home = text("public/index.html");
-    const accepted = text("src/routes/contact.ts");
-
-    const rag = home.slice(home.indexOf('id="rag"'), home.indexOf('id="build"'));
-    expect(rag).toContain("Next-generation RAG assistants");
-    expect(rag).toContain("answer from your own data");
-    expect(rag).toContain("RAG assistants");
-    expect(rag).toContain("for founders and CTOs");
-    expect(rag).toContain("lightweight");
-    expect(rag).toContain("one-week path from proof of concept to");
-    expect(rag).toContain("wherever your data lives");
-    expect(rag).toContain("startup founders");
-    expect(rag).toContain("enterprise CTOs");
-    // The one-week claim states what it depends on.
-    expect(rag).toContain("the week assumes that access is ready");
-    // The board is an illustration, labelled as such and hidden from readers.
-    expect(rag).toContain("sample data");
-    expect(rag).toMatch(/class="rag__board band-ink"[^>]*aria-hidden="true"/);
-    // Reachable from the header, the phone menu and the footer.
-    expect(home.match(/href="#rag"/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
-    // The form offers it and the server keeps it.
-    expect(home).toContain('<option value="rag_assistant">RAG assistant</option>');
-    expect(accepted).toContain('"rag_assistant"');
-  });
-
-  it("keeps the renamed sections reachable under their old anchors", () => {
-    const home = text("public/index.html");
-    for (const id of [
-      "rag",
-      "build",
-      "stage",
-      "examples",
-      "how-we-work",
-      "platforms",
-      "resources",
-      "about",
-      "contact",
-      // Anchors that existed before the sections were renamed.
-      "workflow",
-      "work",
-      "expertise",
-      "company",
-    ]) {
-      expect(home, `#${id} is missing`).toContain(`id="${id}"`);
-    }
-  });
-
-  it("announces Summaverick Everyday from the hero and in its own band", () => {
-    const home = text("public/index.html");
-    const hero = home.slice(home.indexOf('id="top"'), home.indexOf('id="rag"'));
-    expect(hero).toContain('class="launch-pill" href="#everyday"');
-
-    const band = home.slice(home.indexOf('id="everyday"'), home.indexOf('id="how-we-work"'));
-    expect(band).toContain("Summaverick Everyday");
-    expect(band).toContain("Coming soon");
-    expect(band).toContain("entirely on your device");
-    expect(band).toContain("Stay tuned.");
-    // Notify me reaches a real inbox, and brand:apply keeps its subject.
-    expect(band).toMatch(/href="mailto:[^"]+\?subject=Notify%20me[^"]*" data-brand="contact">Notify me</);
-    // The waveform is decoration only.
-    expect(band).toContain('class="everyday__wave" aria-hidden="true"');
-  });
 
   it("publishes the Everyday privacy policy the app links to", () => {
     // The iPhone app's Settings → Privacy opens https://summaverick.com/everyday/privacy (App Store requirement).
@@ -219,49 +360,8 @@ describe("Homepage public contract", () => {
     expect(text("public/sitemap.xml")).toContain("https://summaverick.com/everyday/support");
   });
 
-  it("takes visitors from the introduction directly to the RAG offer", () => {
-    const home = text("public/index.html");
-    const sections = [...home.matchAll(/<section\b[^>]*\bid="([^"]+)"/g)].map(match => match[1]);
-    expect(sections.slice(0, 3)).toEqual(["top", "rag", "build"]);
-    expect(home).not.toContain("data-hero-panel");
-    expect(home).not.toContain("data-stage-view");
-    expect(text("public/assets/js/boot.js")).not.toContain("agent-stage");
-    expect(home).toContain('class="offer__link" href="/ask-summaverick"');
-    const examples = home.slice(home.indexOf('id="examples"'), home.indexOf('id="how-we-work"'));
-    expect(examples).toContain('id="stage"');
-    expect(examples).toContain('id="workflow"');
-  });
 
-  it("labels the remaining examples as illustrative instead of real actions", () => {
-    const home = text("public/index.html");
-    expect(home).toContain("Illustrative examples with sample data");
-    expect(home).toContain("not a guarantee");
-    for (const title of ["Customer questions", "Employee requests", "Company knowledge", "Your own systems"]) {
-      expect(home).toContain(title);
-    }
-    // Only active research progress indicators may animate indefinitely.
-    const loops = text("public/assets/css/site.css").split("\n").filter(line => line.includes("infinite"));
-    for (const line of loops) expect(line, line.trim()).toMatch(/\b(rs-caret|chat-spin)\b/);
-  });
 
-  it("reads completely with scripting off", () => {
-    const home = text("public/index.html");
-    const css = text("public/assets/css/site.css");
-
-    // All four examples remain in the document without requiring their player.
-    expect(home.match(/data-demo-panel/g)).toHaveLength(4);
-    expect(home).not.toMatch(/data-demo-panel[^>]*\shidden/);
-    expect(home).toContain('href="#rag">Explore RAG assistants');
-
-    // The retry button ships hidden and is shown only when it applies. It also
-    // carries .btn, whose `display` outranks the browser's rule for [hidden],
-    // so the sheet has to override it.
-    const retry = home.slice(home.indexOf("data-lead-retry"));
-    expect(retry.slice(0, retry.indexOf(">")), "retry should ship hidden").toContain(
-      "hidden"
-    );
-    expect(css).toContain("[hidden] { display: none !important; }");
-  });
 
   it("keeps entrance motion an enhancement rather than a requirement", () => {
     const css = text("public/assets/css/site.css");
@@ -274,18 +374,6 @@ describe("Homepage public contract", () => {
     expect(chrome).toContain('removeAttribute("data-motion")');
   });
 
-  it("describes the research example in the mode the deployment actually runs", () => {
-    const home = text("public/index.html");
-    const research = text("public/research.html");
-
-    // The homepage points at the one research product, not a retired page.
-    expect(home).toContain('href="/research"');
-    expect(home).not.toContain('href="/ask"');
-    // No claim of a live answer service on the homepage.
-    expect(home).not.toContain("Useful live answers");
-    // And the tool itself states its mode before a question is asked.
-    expect(research).toContain("data-ask-mode");
-  });
 
   it("never shows a blanket verification badge on the research result", () => {
     const js = text("public/assets/js/research.js");
@@ -304,13 +392,6 @@ describe("Homepage public contract", () => {
     expect(md).toContain("https?:\\/\\/");
   });
 
-  it("lists Research in the primary menu on every page with the company header", () => {
-    for (const page of ["public/index.html", "public/research.html", "public/learn.html"]) {
-      const nav = text(page).match(/<nav class="nav-links"[\s\S]*?<\/nav>/)?.[0] ?? "";
-      expect(nav, page).toMatch(/href="\/research"/);
-    }
-    expect(text("scripts/build-library.mjs")).toContain('link("/research", "research", "Research")');
-  });
 
   it("retires /ask in favour of /research", () => {
     const worker = text("src/index.ts");
@@ -318,62 +399,7 @@ describe("Homepage public contract", () => {
     expect(existsSync(resolve(root, "public/ask.html"))).toBe(false);
   });
 
-  it("wires the contact form to the server and matches its responses", () => {
-    const home = text("public/index.html");
-    const form = text("public/assets/js/lead-form.js");
 
-    for (const label of [
-      "Your name",
-      "Email",
-      "Organization",
-      "What are you building?",
-      "Tell us about it",
-      "Send your message",
-    ]) {
-      expect(home, label).toContain(label);
-    }
-    for (const option of [
-      "Personal assistant",
-      "Mobile agent experience",
-      "Enterprise agent",
-      "RAG assistant",
-      "ServiceNow solution",
-      "Not sure yet",
-    ]) {
-      expect(home, option).toContain(option);
-    }
-    // Every choice the form offers is one the server will store.
-    const accepted = text("src/routes/contact.ts");
-    for (const value of [...home.matchAll(/<option value="([^"]+)"/g)].map((m) => m[1] as string)) {
-      expect(accepted, `server rejects intent ${value}`).toContain(`"${value}"`);
-    }
-    // The honeypot stays, and so does the hidden field it relies on.
-    expect(home).toContain('name="company_url"');
-
-    expect(form).toContain("/api/contact");
-    expect(form).toContain("Thanks—your message has been received.");
-    expect(form).toContain("Your message wasn't sent.");
-    expect(form).toContain("We couldn't confirm whether your message was received.");
-    expect(form).toContain("idempotency_key");
-  });
-
-  it("aligns page metadata and the footer with the stated offer", () => {
-    const home = text("public/index.html");
-
-    expect(home).toContain(
-      "<title>Summaverick | Personal &amp; Enterprise AI Agents</title>"
-    );
-    expect(home).toContain(
-      "We develop personal assistants, mobile AI experiences, and enterprise agents, including standalone products and solutions for ServiceNow and other platforms."
-    );
-    expect(home).toContain(
-      "Personal assistants and enterprise agents, built for mobile, web, and business platforms."
-    );
-    // Claims the review flagged as unsupported must not come back.
-    for (const claim of ["Store apps", "fine-tuning", "model training", "private deployment"]) {
-      expect(home.toLowerCase(), claim).not.toContain(claim.toLowerCase());
-    }
-  });
 
   it("keeps every Company footer focused on the company and ways to contact it", () => {
     const url = "https://www.linkedin.com/company/summaverick/";
@@ -383,7 +409,6 @@ describe("Homepage public contract", () => {
       .filter((name) => name.endsWith(".html"))
       .map((name) => `public/article/${name}`);
     for (const page of [
-      "public/index.html",
       "public/research.html",
       "public/learn.html",
       "public/everyday/privacy.html",
@@ -394,7 +419,7 @@ describe("Homepage public contract", () => {
       const companyLinks = footer?.match(/<p class="footer-head">Company<\/p>\s*<ul>([\s\S]*?)<\/ul>/)?.[1];
       expect(companyLinks, page).toContain(`<a href="${url}" data-brand="linkedin">LinkedIn</a>`);
       expect(companyLinks?.match(/data-brand="linkedin"/g), page).toHaveLength(1);
-      expect(companyLinks, page).toMatch(/href="\/?#about">About Summaverick<\/a>/);
+      expect(companyLinks, page).toMatch(/href="\/company">About Summaverick<\/a>/);
       expect(companyLinks, page).toContain('href="mailto:hello@summaverick.com"');
       expect(footer, page).toMatch(/© <span data-year>\d{4}<\/span> SUMMAVERICK LLP\.<\/p>/);
       expect(footer, page).not.toMatch(/LLPIN|ADC-1832|ceo@summaverick\.com|Meet our CEO/i);
@@ -405,34 +430,6 @@ describe("Homepage public contract", () => {
     );
   });
 
-  it("presents the studio in About and keeps registration details out of the homepage", () => {
-    const home = text("public/index.html");
-
-    const about = home.match(/<section\b[^>]*id="about"[\s\S]*?<\/section>/)?.[0];
-    expect(about).toContain("About Summaverick");
-    expect(about).toContain("Summaverick is a software studio");
-    expect(about).toContain('href="#contact-form">Talk to our team</a>');
-    expect(home).not.toMatch(/LLPIN|ADC-1832|LLP agreement|14 September 2026|Telangana|ceo@summaverick\.com|Meet our CEO/i);
-
-    // Keep the company identity in structured data without publishing the filing details.
-    const ld = JSON.parse(
-      home.slice(
-        home.indexOf("{", home.indexOf('type="application/ld+json"')),
-        home.lastIndexOf("}") + 1
-      )
-    );
-    expect(ld.name).toBe("Summaverick Group");
-    expect(ld.legalName).toBe("SUMMAVERICK LLP");
-    expect(ld.sameAs).toContain(JSON.parse(text("brand.config.json")).linkedinHref);
-    expect(ld.identifier).toBeUndefined();
-    expect(ld.address).toBeUndefined();
-    expect(ld.foundingDate).toBeUndefined();
-    expect(ld["@type"]).toBe("Organization");
-
-    for (const claim of ["government-verified", "certificate of incorporation", "GSTIN", "CIN", "PAN"]) {
-      expect(home, claim).not.toMatch(new RegExp(`\\b${claim}\\b`, "i"));
-    }
-  });
 
   it("only links to homepage sections that exist", () => {
     const home = text("public/index.html");
@@ -441,7 +438,7 @@ describe("Homepage public contract", () => {
     );
 
     const articleSample = "public/article/ai-agents-servicenow-beginner.html";
-    for (const page of ["public/index.html", "public/research.html", "public/learn.html", articleSample]) {
+    for (const page of ["public/index.html", "public/research.html", "public/learn.html", articleSample, "public/everyday/privacy.html", "public/everyday/support.html"]) {
       const anchors = [...text(page).matchAll(/href="\/?#([^"]+)"/g)].map(
         (m) => m[1] as string
       );
@@ -477,7 +474,7 @@ describe("Homepage public contract", () => {
     expect(tokens).toContain(':root[data-theme="dark"]');
     expect(tokens).toContain(':root[data-theme="light"]');
 
-    for (const page of ["public/index.html", "public/research.html", "public/learn.html"]) {
+    for (const page of ["public/research.html", "public/learn.html"]) {
       const html = text(page);
       expect(html, `${page} has no appearance toggle`).toContain('id="theme-toggle"');
       expect(html, `${page} flashes before paint`).toContain("sv-theme");

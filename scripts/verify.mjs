@@ -31,6 +31,18 @@ function assert(cond, msg) {
   if (!cond) throw new Error(msg);
 }
 
+const corporatePages = [
+  ["/products", "Products — Summaverick"],
+  ["/products/everyday", "Everyday — Personal intelligence by Summaverick"],
+  ["/enterprise", "Enterprise intelligence — Summaverick"],
+  ["/technology", "Technology — Summaverick"],
+  ["/company", "Company — Summaverick"],
+  ["/contact", "Contact — Summaverick"],
+  ["/insights", "Insights — Summaverick"],
+  ["/privacy", "Privacy — Summaverick"],
+  ["/terms", "Terms — Summaverick"],
+];
+
 const coreChecks = [
   {
     name: "Meet Summaverick page and same-origin chat",
@@ -48,7 +60,7 @@ const coreChecks = [
     },
   },
   {
-    name: "home page is the product site",
+    name: "home page is the corporate AI site",
     run: async () => {
       const res = await fetch(BASE + "/");
       assert(res.status === 200, `home status ${res.status}`);
@@ -60,28 +72,41 @@ const coreChecks = [
         "home is still the placeholder stub, not the product site"
       );
       assert(
-        text.includes("A software studio for AI agents."),
-        "home missing the software studio headline"
+        text.includes("Intelligence for everyday life and enterprise work."),
+        "home missing approved corporate headline"
       );
-      assert(
-        text.includes("Personal assistants and enterprise agents"),
-        "home missing the specialty line — the offer has to be in the first screen"
-      );
-      for (const offer of ["Personal agents", "Mobile experiences", "Enterprise agents"]) {
-        assert(text.includes(`<h3>${offer}</h3>`), `home missing the ${offer} offer`);
+      assert(text.includes('href="/products"'), "home missing products path");
+      assert(text.includes('href="/enterprise"'), "home missing enterprise path");
+    },
+  },
+  {
+    name: "corporate routes have unique HTML documents",
+    run: async () => {
+      for (const [path, title] of corporatePages) {
+        const res = await fetch(BASE + path);
+        assert(res.status === 200, `${path} status ${res.status}`);
+        const text = await res.text();
+        assert(text.includes(`<title>${title}</title>`), `${path} title mismatch`);
+        assert((text.match(/<h1\b/g) ?? []).length === 1, `${path} should have one h1`);
+        assert(text.includes(`https://summaverick.com${path}`), `${path} canonical missing`);
       }
-      const sections = [...text.matchAll(/<section\b[^>]*\bid="([^"]+)"/g)].map(match => match[1]);
-      assert(sections[0] === "top" && sections[1] === "rag", "RAG must follow the introduction directly");
-      assert(!text.includes("data-hero-panel") && !text.includes("data-stage-view"), "retired opening illustrations are still present");
-      assert(text.includes("Illustrative examples with sample data"), "remaining demos need a clear sample-data label");
-      assert(
-        text.includes('class="brand-mark"'),
-        "home missing the Summaverick brand mark"
-      );
-      assert(
-        text.includes("SUMMAVERICK LLP"),
-        "home missing the registered company identity"
-      );
+    },
+  },
+  {
+    name: "discovery files expose only canonical corporate routes",
+    run: async () => {
+      const [robotsRes, sitemapRes] = await Promise.all([
+        fetch(BASE + "/robots.txt"),
+        fetch(BASE + "/sitemap.xml"),
+      ]);
+      assert(robotsRes.status === 200, `robots status ${robotsRes.status}`);
+      assert(sitemapRes.status === 200, `sitemap status ${sitemapRes.status}`);
+      const robots = await robotsRes.text();
+      const sitemap = await sitemapRes.text();
+      assert(robots.includes("https://summaverick.com/sitemap.xml"), "robots sitemap missing");
+      // /ask is retired (it redirects to /research); /research and /ask-summaverick are live products and listed.
+      assert(!sitemap.includes("summaverick.com/ask<"), "sitemap includes the retired /ask");
+      assert(sitemap.includes("summaverick.com/everyday/privacy"), "sitemap missing the Everyday privacy policy");
     },
   },
   {
