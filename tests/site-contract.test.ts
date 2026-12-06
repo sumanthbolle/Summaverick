@@ -624,3 +624,15 @@ describe("corporate light and dark", () => {
     for (const token of ["--corp-ink", "--corp-bg", "--c-on-ink", "--c-ink"]) expect(toggle).toContain(token);
   });
 });
+
+describe("company page", () => {
+  it("presents how Summaverick works with enterprises, not internal notes about its records", () => {
+    const html = text("public/company.html");
+    for (const phrase of ["Legal identity", "repository", "owner verification", "not published here"]) {
+      expect(html, phrase).not.toContain(phrase);
+    }
+    expect(html).toContain("How we work with organisations.");
+    expect(html).toContain("Ways to work together.");
+    for (const step of ["Discovery", "Pilot", "Production", "Continuous improvement"]) expect(html, step).toContain(step);
+  });
+});
