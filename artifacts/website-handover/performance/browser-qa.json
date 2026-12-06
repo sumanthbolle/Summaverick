@@ -1,6 +1,6 @@
 {
   "base": "http://127.0.0.1:8787",
-  "capturedAt": "2026-12-06T06:27:41.968Z",
+  "capturedAt": "2026-12-06T06:40:14.508Z",
   "viewports": {
     "390": {
       "innerWidth": 390,
@@ -101,7 +101,9 @@
     "noScript": {
       "h1Visible": true,
       "primaryCtaVisible": true,
-      "staticLogoVisible": true
+      "staticLogoVisible": true,
+      "visiblePrimaryNavLinks": 4,
+      "contentClearsNavigation": true
     }
   }
 }

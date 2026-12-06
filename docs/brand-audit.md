@@ -11,7 +11,7 @@ The repository assets below are the only approved Summaverick brand artwork for 
 | `public/assets/img/summaverick-logo.png` | 1200 x 673 | `011c8fc173df283f480a2cbfa9800ad351b53074e33e3fb999e6ce117175657c` |
 | `public/assets/img/summaverick-logo.webp` | 1200 x 673 | `a495dadde71deb7476541f43e7806906cfa026bd79c80b95a77f8c841500db8c` |
 | `public/assets/img/summaverick-mark.png` | 360 x 202 | `74ac92a4b90b9b99eb6cfb8f79329ae78398d21188ebab79f275e17522620455` |
-| `public/assets/img/summaverick-mark.webp` | 360 x 202 | `11c73c4271784569afa5ca02116594eaa4378af58481e437c4a` |
+| `public/assets/img/summaverick-mark.webp` | 360 x 202 | `11c73c4271784569afa5ca1ebcb91aee5ca02116594eaa4378af58481e437c4a` |
 | `public/assets/favicon.svg` | vector, 32 x 32 viewBox | `7188da448954fec757695e46e7a6ccd8e67620376d395fb036ac1fdc01f79932` |
 | `public/assets/apple-touch-icon.png` | 180 x 180 | `a4fb669afe2f749e06474a9fda86038c9b5e04f16d88ef870d7211c2d32d2d5d` |
 | `public/assets/android-chrome-192x192.png` | 192 x 192 | `05627666f0f7768e9c9b7e3b8864bf80883f7a789f5c931236546223e1d25c63` |
@@ -44,4 +44,3 @@ The current source of truth is `public/assets/css/tokens.css`:
 4. Keep Geist and the existing light/dark neutral system. New semantic tokens alias or extend the current values rather than creating a parallel brand system.
 5. The canvas is decorative and always sits behind a static approved image; screen readers receive one concise brand label only.
 6. Baseline screenshots are stored under `artifacts/website-handover/before/` for comparison.
-

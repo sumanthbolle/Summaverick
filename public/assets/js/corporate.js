@@ -4,6 +4,8 @@
  * and the sample workflow are enhancements to already-rendered HTML.
  */
 
+document.documentElement.classList.add("js-ready");
+
 let started = false;
 
 const reducedMotion = () =>

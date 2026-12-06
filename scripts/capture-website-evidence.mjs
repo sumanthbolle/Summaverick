@@ -276,15 +276,34 @@ async function verifyFallbacks() {
   });
   const noScriptPage = await noScriptContext.newPage();
   await noScriptPage.goto(base, { waitUntil: "networkidle" });
-  const noScript = await noScriptPage.evaluate(() => ({
-    h1Visible: document.querySelector("h1")?.getBoundingClientRect().height > 0,
-    primaryCtaVisible:
-      document.querySelector('.hero-actions a[href="/products"]')?.getBoundingClientRect()
-        .height > 0,
-    staticLogoVisible:
-      document.querySelector(".brand-stage img")?.getBoundingClientRect().height > 0,
-  }));
-  if (!noScript.h1Visible || !noScript.primaryCtaVisible || !noScript.staticLogoVisible) {
+  await noScriptPage.screenshot({
+    path: join(afterDir, "no-javascript-navigation-390.png"),
+  });
+  const noScript = await noScriptPage.evaluate(() => {
+    const navBottom =
+      document.querySelector(".corporate-nav")?.getBoundingClientRect().bottom ?? 0;
+    const firstContentTop =
+      document.querySelector("main .kicker")?.getBoundingClientRect().top ?? 0;
+    return {
+      h1Visible: document.querySelector("h1")?.getBoundingClientRect().height > 0,
+      primaryCtaVisible:
+        document.querySelector('.hero-actions a[href="/products"]')?.getBoundingClientRect()
+          .height > 0,
+      staticLogoVisible:
+        document.querySelector(".brand-stage img")?.getBoundingClientRect().height > 0,
+      visiblePrimaryNavLinks: [
+        ...document.querySelectorAll(".corporate-nav .nav-links a"),
+      ].filter((link) => link.getBoundingClientRect().height > 0).length,
+      contentClearsNavigation: firstContentTop >= navBottom,
+    };
+  });
+  if (
+    !noScript.h1Visible ||
+    !noScript.primaryCtaVisible ||
+    !noScript.staticLogoVisible ||
+    noScript.visiblePrimaryNavLinks < 4 ||
+    !noScript.contentClearsNavigation
+  ) {
     throw new Error(`no-JavaScript fallback failed: ${JSON.stringify(noScript)}`);
   }
   await noScriptContext.close();

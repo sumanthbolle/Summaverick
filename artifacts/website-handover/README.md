@@ -4,7 +4,7 @@ This evidence set records the pre-implementation baseline and the locally verifi
 
 ## Visual comparison
 
-The `before/` directory contains the original local site at 390, 768, 1024, and 1440 pixels, the live Summaverick homepage at 390 and 1440 pixels, and the SumanthBolle.com visual reference at 390 and 1440 pixels.
+The `before/` directory contains the original local site at four requested viewport sizes, the live Summaverick homepage at 390 and 1440 pixels, and the SumanthBolle.com visual reference at 390 and 1440 pixels. The original capture tool included its scrollbar allowance in two local baseline images, so `local-current-390.png` is 405 pixels wide and `local-current-1024.png` is 1044 pixels wide; their filenames retain the requested viewport names. The final evidence below uses exact output widths.
 
 The `after/` directory contains full-page captures of the implemented homepage at the same four implementation widths, plus explicit evidence for keyboard focus and reduced-motion rendering:
 
@@ -13,6 +13,7 @@ The `after/` directory contains full-page captures of the implemented homepage a
 - `home-1024-full.png`
 - `home-1440-full.png`
 - `keyboard-menu-focus-390.png`
+- `no-javascript-navigation-390.png`
 - `reduced-motion-1024.png`
 
 ## Screen recordings
@@ -27,8 +28,8 @@ Lighthouse was run locally against the final implementation. These are reproduci
 
 | Profile | Performance | Accessibility | Best practices | SEO | FCP | LCP | TBT | CLS | Speed Index |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Mobile | 100 | 100 | 100 | 100 | 1,061 ms | 1,586 ms | 0 ms | 0 | 1,061 ms |
-| Desktop | 100 | 100 | 100 | 100 | 250 ms | 370 ms | 0 ms | 0 | 304 ms |
+| Mobile | 100 | 100 | 100 | 100 | 1,055 ms | 1,580 ms | 0 ms | 0 | 1,055 ms |
+| Desktop | 100 | 100 | 100 | 100 | 248 ms | 368 ms | 0 ms | 0 | 317 ms |
 
 Raw reports are in `performance/lighthouse-mobile.json` and `performance/lighthouse-desktop.json`.
 
@@ -41,7 +42,7 @@ Raw reports are in `performance/lighthouse-mobile.json` and `performance/lightho
 - WebGL is deliberately skipped at 390 pixels and active at 768 pixels and above.
 - Save-Data prevents the Three.js module from loading while retaining the static brand and content.
 - Forced WebGL context loss hides the canvas and preserves the static brand and content.
-- JavaScript-disabled rendering preserves the H1, primary product CTA, and static brand.
+- JavaScript-disabled rendering preserves the H1, primary product CTA, static brand, and four visible primary navigation links; the first content also clears the taller fallback header.
 - Reduced-motion rendering suppresses the canvas and leaves no reveal content hidden.
 
 ## Build verification

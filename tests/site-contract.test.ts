@@ -92,6 +92,15 @@ describe("corporate routes", () => {
       expect(worker).toContain(`"${route}":`);
     }
   });
+
+  it("keeps the preserved Ask surface linked to current corporate routes", () => {
+    const ask = text("public/ask.html");
+    expect(ask).not.toContain('href="/#');
+    expect(ask).not.toContain("same agent as the preview on the company site");
+    for (const route of ["/products", "/enterprise", "/technology", "/company", "/contact"]) {
+      expect(ask).toContain(`href="${route}"`);
+    }
+  });
 });
 
 describe("visual system", () => {
@@ -125,6 +134,27 @@ describe("visual system", () => {
     expect(site).toContain(".motion-ready [data-reveal]");
     expect(site).toMatch(
       /@media \(max-width: 720px\)[\s\S]*?\.architecture-flow[\s\S]*?grid-template-columns:\s*1fr/,
+    );
+  });
+
+  it("keeps mobile corporate navigation usable without JavaScript", () => {
+    const site = text("public/assets/css/site.css");
+    const corporate = text("public/assets/js/corporate.js");
+    expect(corporate).toContain(
+      'document.documentElement.classList.add("js-ready")',
+    );
+    expect(site).toMatch(
+      /@media \(max-width: 860px\)[\s\S]*?\.corporate-nav \.nav-links\s*\{[\s\S]*?display:\s*flex/,
+    );
+    expect(site).toMatch(
+      /\.js-ready \.corporate-nav \.nav-links[\s\S]*?display:\s*none/,
+    );
+  });
+
+  it("uses approved public status language and records the complete brand hash", () => {
+    expect(text("public/everyday.html")).not.toContain(">To verify<");
+    expect(text("docs/brand-audit.md")).toContain(
+      "11c73c4271784569afa5ca1ebcb91aee5ca02116594eaa4378af58481e437c4a",
     );
   });
 });
