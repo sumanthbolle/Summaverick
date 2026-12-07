@@ -40,6 +40,8 @@ export interface Env {
   DOCINT_MODEL?: string;
   /** Self-hosted model server (Ollama behind Cloudflare Tunnel + Access): HTTPS URL and Access service token. */
   DOCINT_MODEL_URL?: string;
+  /** Local development only: "1" returns the sign-in link to the page instead of emailing it. */
+  DOCINT_DEV_LOGIN?: string;
   DOCINT_MODEL_ACCESS_ID?: string;
   DOCINT_MODEL_ACCESS_SECRET?: string;
   /** Local development only: loopback Ollama URL used when no AI binding is present. */

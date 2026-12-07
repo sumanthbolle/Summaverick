@@ -57,7 +57,13 @@ function signIn() {
     const params = new URLSearchParams(location.search);
     const next = params.get("invite") ? `/document-intelligence/app?invite=${params.get("invite")}` : "/document-intelligence/app";
     try {
-      await fetch("/api/auth/magic", { method: "POST", credentials: "same-origin", ...jsonBody({ email, next }) });
+      const res = await fetch("/api/auth/magic", { method: "POST", credentials: "same-origin", ...jsonBody({ email, next }) });
+      const body = await res.json().catch(() => ({}));
+      // Local development: the server returns the link instead of emailing it.
+      if (body.devLink) {
+        location.href = body.devLink;
+        return;
+      }
       $("[data-signin-done]").hidden = false;
       $("[data-signin-done]").textContent = `Check ${email} for a sign-in link. It expires in 15 minutes.`;
     } catch {

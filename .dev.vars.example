@@ -35,3 +35,6 @@ DOCINT_SHARED_SECRET=""
 #   DOCINT_OLLAMA_URL: loopback Ollama used instead of Workers AI while developing.
 DOCINT_DATA_KEY=""
 DOCINT_OLLAMA_URL="http://127.0.0.1:11434"
+
+# Local development only: sign in without email (the page follows the link directly). Never set in production.
+DOCINT_DEV_LOGIN="1"

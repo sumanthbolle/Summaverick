@@ -216,6 +216,12 @@ export function authRoutes(route: RouteMaker): RouteDef[] {
       });
       const next = safeNext(body?.next);
       const link = `${ctx.env.PUBLIC_ORIGIN}/api/auth/callback?token=${token}${next ? `&next=${encodeURIComponent(next)}` : ""}`;
+      // Local development only (DOCINT_DEV_LOGIN=1 in .dev.vars, never set in production and
+      // ignored when an email provider is configured): hand the link to the page instead of email.
+      if (ctx.env.DOCINT_DEV_LOGIN === "1" && !ctx.env.RESEND_API_KEY) {
+        const u = new URL(link);
+        return ok({ sent: false, devLink: `${u.pathname}${u.search}` });
+      }
       await sendMagicEmail(ctx.env, email, link);
       // Never reveal whether the email exists.
       return ok({ sent: true });
