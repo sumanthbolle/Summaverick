@@ -17,6 +17,7 @@ import { chatRoutes } from "./routes/chat";
 import { contactRoutes } from "./routes/contact";
 import { documentIntelligence } from "./routes/document-intelligence";
 import { docintRoutes } from "./docint/api";
+import { publicRoutes as docintPublicRoutes } from "./docint/public";
 import { runScheduled } from "./scheduled";
 import { RETIRED_ARTICLE_SLUGS } from "./retired-articles";
 
@@ -69,6 +70,7 @@ const ROUTES: RouteDef[] = [
   ...chatRoutes(route),
   ...contactRoutes(route),
   ...docintRoutes(route),
+  ...docintPublicRoutes(route),
 ];
 
 /** Match a path against a pattern, capturing :params. */
@@ -132,6 +134,16 @@ export default {
         const staticRes = await env.ASSETS.fetch(req);
         if (staticRes.status !== 404) return staticRes;
         return env.ASSETS.fetch(new Request(new URL("/article", url.origin), req));
+      }
+      // Client questionnaire and signing pages: /document-intelligence/{q,sign}/<token>.
+      if (/^\/document-intelligence\/(q|sign)\/[\w-]{20,100}$/.test(path)) {
+        const page = path.includes("/sign/") ? "/docint-sign.html" : "/docint-q.html";
+        const res = await env.ASSETS.fetch(new Request(new URL(page, url.origin), req));
+        const headers = new Headers(res.headers);
+        headers.set("referrer-policy", "no-referrer"); // the token never leaves in a Referer
+        headers.set("x-robots-tag", "noindex, nofollow");
+        headers.set("cache-control", "no-store");
+        return new Response(res.body, { status: res.status, headers });
       }
       const asset = PAGES[path];
       if (asset) {
