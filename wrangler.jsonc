@@ -20,7 +20,10 @@
       "/article/*",
       // Corporate pretty paths with no file of their own (src/index.ts PAGES).
       "/products/everyday", "/technology/connectors",
-      "/admin/*"
+      "/admin/*",
+      // Every API route is the Worker's. Without this, /api/* fell through to the
+      // asset layer: GETs got the 404 page and POSTs a 405 (contact form, research).
+      "/api/*"
     ]
   },
   "routes": [

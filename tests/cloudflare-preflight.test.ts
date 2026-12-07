@@ -146,3 +146,12 @@ describe("Cloudflare deployment credential preflight", () => {
     expect(run.output).toContain("32-character hexadecimal Account ID");
   });
 });
+
+describe("API routing", () => {
+  it("runs the Worker first for every /api/* path (else GETs get the 404 page and POSTs a 405)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const cfg = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8");
+    const list = cfg.slice(cfg.indexOf('"run_worker_first"'), cfg.indexOf("]", cfg.indexOf('"run_worker_first"')));
+    expect(list).toContain('"/api/*"');
+  });
+});
