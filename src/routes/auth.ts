@@ -199,7 +199,8 @@ export function authRoutes(route: RouteMaker): RouteDef[] {
         5,
         3600
       );
-      if (!rl.allowed) return error(429, "rate_limited", "too many requests");
+      const devLogin = ctx.env.DOCINT_DEV_LOGIN === "1" && !ctx.env.RESEND_API_KEY;
+      if (!rl.allowed && !devLogin) return error(429, "rate_limited", "Too many sign-in links. Try again in an hour.");
 
       const body = await readJson<{ email?: string; next?: string }>(req);
       const email = body?.email?.trim().toLowerCase();

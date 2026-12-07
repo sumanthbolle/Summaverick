@@ -63,6 +63,11 @@ function signIn() {
     try {
       const res = await fetch("/api/auth/magic", { method: "POST", credentials: "same-origin", ...jsonBody({ email, next }) });
       const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        $("[data-signin-done]").hidden = false;
+        $("[data-signin-done]").textContent = body.message || "Could not sign in. Try again.";
+        return;
+      }
       // Local development: the server returns the link instead of emailing it.
       if (body.devLink) {
         location.href = body.devLink;
