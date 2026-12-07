@@ -229,7 +229,7 @@ async function tcall(path, opts = {}) {
   return body;
 }
 const STATE_LABEL = { CREATED: "Adding sources", PROCESSING: "Reading", REVIEW: "Review information", TEMPLATE_SELECTION: "Choose documents", GENERATING: "Generating", GENERATED: "Drafts ready", APPROVED: "Approved", CLOSED_COMPLETE: "Closed", FAILED: "Needs attention", CANCELLED: "Cancelled" };
-const STEPS = [["Sources", ["CREATED", "PROCESSING"]], ["Review", ["REVIEW"]], ["Documents", ["TEMPLATE_SELECTION", "GENERATING"]], ["Approve", ["GENERATED"]], ["Download & close", ["APPROVED", "CLOSED_COMPLETE"]]];
+const STEPS = [["Sources", ["CREATED", "PROCESSING"]], ["Review", ["REVIEW"]], ["Documents", ["TEMPLATE_SELECTION", "GENERATING"]], ["Approval", ["GENERATED"]], ["Complete", ["APPROVED", "CLOSED_COMPLETE"]]];
 const tr = { v: null, polling: false };
 
 async function startDemo() {
@@ -319,58 +319,77 @@ async function act(path, opts, okText) {
   }
 }
 
+function actionFor(a) {
+  const dp = tr.v.dataProblems || [];
+  const ready = tr.v.templates && tr.v.templates.length && tr.v.templates.every((t) => t.readiness && t.readiness.ready);
+  switch (a.state) {
+    case "CREATED":
+      return { label: "Read sources", disabled: !tr.v.attachments.length, run: () => act("/commit", { method: "POST" }) };
+    case "REVIEW":
+      return { label: "Continue", disabled: dp.length > 0, run: () => act("/confirm-data", { method: "POST", ...jsonBody({ revision: a.dataRevision }) }) };
+    case "TEMPLATE_SELECTION":
+      return { label: "Generate documents", disabled: !ready, run: () => act("/generate", { method: "POST" }) };
+    case "GENERATED":
+      return { label: "Approve", run: () => act("/approve", { method: "POST", ...jsonBody({ dataRevision: a.dataRevision, artifactIds: tr.v.outputs.filter((o) => o.kind === "draft").map((o) => o.id) }) }) };
+    default:
+      return null;
+  }
+}
+
+const SECTION_FOR = { CREATED: "sources", PROCESSING: "sources", REVIEW: "review", TEMPLATE_SELECTION: "templates", GENERATING: "templates", GENERATED: "outputs", APPROVED: "outputs", CLOSED_COMPLETE: "outputs", CANCELLED: "sources" };
+
 function renderApp(v) {
   tr.v = v;
   const a = v.application;
-  // The address names the application, so a refresh resumes exactly here.
   if (!location.hash.includes(`app=${a.id}`)) history.replaceState(null, "", `#org=${app.org}&app=${a.id}`);
+  $("[data-a-id]").textContent = a.id.replace(/^app_/, "APP-").slice(0, 14).toUpperCase();
   $("[data-a-title]").textContent = a.title;
-  $("[data-a-state]").textContent = STATE_LABEL[a.state] ?? a.state;
-  $("[data-a-state]").dataset.status = a.state.toLowerCase();
-  $("[data-a-meta]").textContent = `Revision ${a.dataRevision} · auto-deletes ${fmtDate(a.expiresAt)}`;
-  const at = STEPS.findIndex(([, s]) => s.includes(a.state));
-  $("[data-a-pipe]").replaceChildren(...STEPS.map(([label], i) => el("li", { "data-state": a.state === "FAILED" && i === Math.max(at, 0) ? "active" : i < at ? "done" : i === at ? "active" : "todo", text: label })));
-  const created = a.state === "CREATED";
-  const reviewing = ["REVIEW"].includes(a.state);
-  const later = ["TEMPLATE_SELECTION", "GENERATING", "GENERATED", "APPROVED", "CLOSED_COMPLETE", "FAILED"].includes(a.state) && v.data;
-  // 1. sources
+  $("[data-a-meta]").textContent = `${STATE_LABEL[a.state] ?? a.state} · revision ${a.dataRevision} · auto-deletes ${fmtDate(a.expiresAt)}`;
+
+  const at = STEPS.findIndex(([, st]) => st.includes(a.state));
+  $("[data-a-stages]").replaceChildren(
+    ...STEPS.map(([label], i) => el("li", { class: "rec-stage", "data-state": a.state === "FAILED" && i === Math.max(at, 0) ? "failed" : i < at ? "done" : i === at ? "active" : "todo" }, el("span", { class: "rec-dot" }), el("span", { class: "rec-stage-label", text: label }))),
+  );
+
+  const working = a.state === "PROCESSING" || a.state === "GENERATING";
+  const action = actionFor(a);
+  const btn = $("[data-a-action]");
+  btn.hidden = !action || working;
+  if (action) { btn.textContent = action.label; btn.disabled = !!action.disabled; btn.onclick = action.run; }
+  $("[data-a-working]").hidden = !working;
+  $("[data-a-working]").textContent = a.state === "PROCESSING" ? "Reading sources…" : "Generating…";
+  $("[data-a-retry]").hidden = a.state !== "FAILED";
+
+  const section = a.state === "FAILED" ? (["generate", "finalise"].includes(a.failedStage) ? "templates" : "sources") : SECTION_FOR[a.state] || "sources";
+  for (const node of document.querySelectorAll(".rec-step")) node.hidden = node.dataset.tr !== section;
+  if (section === "sources") renderSources(v);
+  else if (section === "review") renderData(v, true);
+  else if (section === "templates") renderTemplates(v);
+  else if (section === "outputs") renderOutputs(v);
+
+  $("[data-tr-cancel]").hidden = ["CLOSED_COMPLETE", "CANCELLED"].includes(a.state);
+}
+
+function renderSources(v) {
+  const created = v.application.state === "CREATED";
   $("[data-tr-drop]").hidden = !created;
   $("[data-tr-model]").closest("label").hidden = !created;
-  $("[data-tr-commit]").hidden = !created;
-  $("[data-tr-commit]").disabled = !v.attachments.length;
   $("[data-tr-sources]").replaceChildren(
-    ...v.attachments.map((s) =>
+    ...v.attachments.map((srcf) =>
       el(
         "li",
         { class: "docint-row" },
-        el("span", { class: "docint-file-name", text: s.file_name }),
-        el("span", { class: "docint-muted", text: `${s.format.toUpperCase()} · ${Math.max(1, Math.round(s.bytes / 1024))} KB${s.result ? ` · ${s.result.status === "ok" ? `${s.result.fields} values found${s.result.modelCalls ? ` (${s.result.modelCalls} model call)` : ""}` : `failed: ${s.result.error}`}` : ""}` }),
-        created ? el("button", { type: "button", class: "text-link", text: "Remove", onclick: () => act(`/attachments/${s.id}`, { method: "DELETE" }) }) : null,
+        el("span", { class: "docint-file-name", text: srcf.file_name }),
+        el("span", { class: "docint-muted", text: `${srcf.format.toUpperCase()} · ${Math.max(1, Math.round(srcf.bytes / 1024))} KB${srcf.result ? (srcf.result.status === "ok" ? ` · ${srcf.result.fields} values` : ` · failed: ${srcf.result.error}`) : ""}` }),
+        created ? el("button", { type: "button", class: "text-link", text: "Remove", onclick: () => act(`/attachments/${srcf.id}`, { method: "DELETE" }) }) : null,
       ),
     ),
   );
-  const exe = [...v.executions].reverse().find((x) => x.kind === "retrieve" || x.kind === "generate");
-  $("[data-tr-progress]").replaceChildren(
-    ...(a.state === "PROCESSING" || a.state === "GENERATING" ? [el("p", { class: "docint-muted", text: a.state === "PROCESSING" ? "Reading the sources… (unfamiliar documents can take 10–30 seconds per file with the model)" : "Generating and checking the documents…" })] : []),
-    ...(a.state === "FAILED" ? [el("p", { class: "docint-error", text: `Failed during ${a.failedStage}: ${exe?.error ?? "see details"}` }), el("button", { type: "button", class: "btn btn-ghost", text: "Retry", onclick: () => act("/retry", { method: "POST" }) })] : []),
-    ...(exe?.metrics && exe.status === "succeeded" && exe.kind === "retrieve" ? [el("p", { class: "docint-muted", text: `Read ${exe.metrics.sources} source${exe.metrics.sources === 1 ? "" : "s"} in ${(exe.metrics.ms / 1000).toFixed(1)} s · ${exe.metrics.fields} values · ${exe.metrics.modelCalls} model call${exe.metrics.modelCalls === 1 ? "" : "s"}${exe.metrics.model ? ` (${exe.metrics.model})` : " (no model)"}` })] : []),
-  );
-  // 2. review
-  $("[data-tr=review]").hidden = !(reviewing || later);
-  if (v.data) renderData(v, reviewing || a.state === "TEMPLATE_SELECTION" || a.state === "GENERATED" || a.state === "APPROVED" || a.state === "FAILED");
-  $("[data-tr-confirm]").hidden = !reviewing;
-  $("[data-tr-add]").hidden = !reviewing;
-  // 3. templates
-  $("[data-tr=templates]").hidden = !later;
-  if (later) renderTemplates(v);
-  // 4. outputs
-  $("[data-tr=outputs]").hidden = !(v.outputs.length || ["GENERATED", "APPROVED", "CLOSED_COMPLETE"].includes(a.state));
-  renderOutputs(v);
-  $("[data-tr-cancel]").hidden = ["CLOSED_COMPLETE", "CANCELLED"].includes(a.state);
 }
 
 function renderData(v, editable) {
   const ds = v.data;
+  if (!ds) return;
   const rev = v.application.dataRevision;
   const op = (ops) => act("/data", { method: "PATCH", ...jsonBody({ revision: rev, ops }) });
   const box = $("[data-tr-data]");
@@ -423,6 +442,7 @@ async function renderTemplates(v) {
       : [el("p", { class: "docint-note", text: "No templates yet — build one under Templates." })]),
   );
   const ds = v.data;
+  if (!ds) return;
   const srcOptions = (selected, list) => [el("option", { value: "", text: "—" }), ...ds.fields.filter((f) => f.status !== "ignored" && (list ? f.type === "list" : f.type !== "list")).map((f) => el("option", { value: f.key, text: `${f.label}${typeof f.value === "string" ? ` = ${f.value.slice(0, 40)}` : f.value === null ? " (missing)" : ""}`, selected: selected === f.key }))];
   $("[data-tr-maps]").replaceChildren(
     ...v.templates.map((t) => {
@@ -459,25 +479,37 @@ async function renderTemplates(v) {
       );
     }),
   );
-  const ready = v.templates.length && v.templates.every((t) => t.readiness?.ready);
-  $("[data-tr-generate]").disabled = !ready || !["TEMPLATE_SELECTION", "FAILED"].includes(a.state);
-  $("[data-tr-generate]").hidden = !["TEMPLATE_SELECTION", "FAILED", "GENERATING"].includes(a.state);
 }
 
 function renderOutputs(v) {
   const a = v.application;
-  const finals = v.outputs.filter((o) => o.kind === "final");
-  const shown = a.state === "APPROVED" || a.state === "CLOSED_COMPLETE" ? finals : v.outputs.filter((o) => o.kind === "draft");
+  const final = a.state === "APPROVED" || a.state === "CLOSED_COMPLETE";
+  const shown = final ? v.outputs.filter((o) => o.kind === "final") : v.outputs.filter((o) => o.kind === "draft");
+  const rep = $("[data-tr-report]");
+  if (final && v.approval) {
+    const nVals = v.data ? v.data.fields.filter((f) => f.status !== "ignored").length : 0;
+    rep.replaceChildren(
+      el("div", { class: "rec-report" }, el("p", { class: "rec-report-h", text: `${shown.length} document${shown.length === 1 ? "" : "s"} ready` }), el("p", { class: "docint-muted", text: `${nVals} values · ${v.attachments.length} source${v.attachments.length === 1 ? "" : "s"} · revision ${v.approval.dataRevision} · approved ${new Date(v.approval.at).toLocaleString()}` })),
+    );
+  } else if (a.state === "GENERATED") {
+    rep.replaceChildren(el("p", { class: "docint-muted", text: "Review the drafts below, then Approve. Any later change discards them." }));
+  } else rep.replaceChildren();
   $("[data-tr-outputs]").replaceChildren(
-    ...shown.map((o) => el("li", { class: "docint-row" }, el("span", { class: "docint-file-name", text: o.name }), el("span", { class: "docint-muted", text: `${o.kind} · revision ${o.dataRevision} · ${Math.max(1, Math.round(o.bytes / 1024))} KB · SHA-256 ${o.sha256.slice(0, 12)}…` }), el("a", { class: "btn btn-ghost", href: trPath(`/applications/${a.id}/artifacts/${o.id}`), text: "Download" }))),
+    ...shown.map((o) =>
+      el(
+        "li",
+        { class: "docint-row rec-file" },
+        el("span", { class: "rec-file-icon", "aria-hidden": "true", text: o.name.endsWith(".pdf") ? "PDF" : "DOC" }),
+        el("span", { class: "docint-file-name", text: o.name }),
+        el("span", { class: "docint-muted", text: `${Math.max(1, Math.round(o.bytes / 1024))} KB${final ? " · verified" : ""}` }),
+        el("a", { class: "btn btn-ghost", href: trPath(`/applications/${a.id}/artifacts/${o.id}`), text: "Download" }),
+      ),
+    ),
   );
-  $("[data-tr-approve]").hidden = a.state !== "GENERATED";
-  $("[data-tr-approval]").textContent = v.approval ? `Approved ${new Date(v.approval.at).toLocaleString()} for information revision ${v.approval.dataRevision}. ${v.approval.note}` : a.state === "GENERATED" ? "Open each draft, check it, then approve. Changing information, templates or mappings afterwards discards these drafts." : "";
-  $("[data-tr-zip]").hidden = !(a.state === "APPROVED" || a.state === "CLOSED_COMPLETE");
+  $("[data-tr-zip]").hidden = !final || shown.length < 2;
   $("[data-tr-zip]").href = trPath(`/applications/${a.id}/package`);
   $("[data-tr-close]").hidden = a.state !== "APPROVED";
 }
-
 async function addSources(files) {
   for (const f of files) {
     try {
@@ -501,11 +533,8 @@ function wireApplications() {
   drop.ondragover = (e) => { e.preventDefault(); drop.dataset.over = "true"; };
   drop.ondragleave = () => { drop.dataset.over = "false"; };
   drop.ondrop = (e) => { e.preventDefault(); drop.dataset.over = "false"; addSources([...e.dataTransfer.files]); };
-  $("[data-tr-commit]").onclick = () => act("/commit", { method: "POST" }, "Reading the information…");
-  $("[data-tr-confirm]").onclick = () => act("/confirm-data", { method: "POST", ...jsonBody({ revision: tr.v.application.dataRevision }) }, "Information confirmed. Choose the documents to produce.");
+  $("[data-a-retry]").onclick = () => act("/retry", { method: "POST" });
   $("[data-tr-add]").onsubmit = (e) => { e.preventDefault(); const f = e.target; act("/data", { method: "PATCH", ...jsonBody({ revision: tr.v.application.dataRevision, ops: [{ op: "add", label: f.label.value, value: f.value.value.trim() || null }] }) }); f.reset(); };
-  $("[data-tr-generate]").onclick = () => act("/generate", { method: "POST" });
-  $("[data-tr-approve]").onclick = () => act("/approve", { method: "POST", ...jsonBody({ dataRevision: tr.v.application.dataRevision, artifactIds: tr.v.outputs.filter((o) => o.kind === "draft").map((o) => o.id) }) }, "Approved. Download the files, then confirm receipt to close.");
   $("[data-tr-ack]").onchange = (e) => { $("[data-tr-close-btn]").disabled = !e.target.checked; };
   $("[data-tr-close-btn]").onclick = () => act("/close", { method: "POST", ...jsonBody({ acknowledged: $("[data-tr-ack]").checked }) }, "Application closed.");
   $("[data-tr-cancel]").onclick = () => { if (confirm("Cancel this application? Its files are deleted after one day.")) act("/cancel", { method: "POST" }).then(() => openApps()); };
