@@ -3506,10 +3506,44 @@ a.src-card__link:hover { border-color: var(--c-line-strong); }
 .tr-evidence div + div { margin-top: .2rem; }
 .tr-actions { display: flex; flex-wrap: wrap; gap: .25rem .75rem; margin-top: .3rem; }
 .tr-conflict { display: grid; gap: .25rem; }
-.tr-template-pick { display: grid; gap: .4rem; margin: .5rem 0 1rem; }
+.tr-template-pick { display: flex; flex-wrap: wrap; gap: .4rem; margin: .5rem 0 1rem; }
 .tr-map { margin: 0 0 1rem; }
 .tr-map h4 { margin: 0; }
 .tr-close { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; margin-top: 1rem; }
 .docint-status[data-status="review"], .docint-status[data-status="template_selection"], .docint-status[data-status="generated"] { color: var(--corp-magenta-text); }
 .docint-status[data-status="closed_complete"] { color: var(--corp-cyan-text); }
 .docint-status[data-status="failed"] { color: var(--corp-magenta-text); border-color: var(--light-magenta); }
+
+/* ---- Transform: clean review + mapping (demo polish) ---- */
+.tr-review { display: grid; gap: .9rem; margin: .5rem 0 1rem; }
+.tr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: .7rem; }
+.tr-cell { display: grid; gap: .35rem; padding: .7rem .8rem; border: 1px solid var(--border); border-left: 3px solid var(--border); border-radius: var(--radius-md); background: var(--c-surface); }
+.tr-cell[data-status="unresolved"], .tr-cell[data-status="observed"]:has(.tr-v[value=""]) { border-left-color: var(--light-magenta); }
+.tr-cell[data-status="confirmed"], .tr-cell[data-status="edited"] { border-left-color: var(--light-cyan); }
+.tr-cell[data-status="ignored"] { opacity: .5; }
+.tr-cell-top { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.tr-k { font-size: var(--step--1); font-weight: var(--weight-medium); color: var(--c-text-dim); }
+.tr-v { width: 100%; font: inherit; padding: .4rem .55rem; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--c-bg-elev); color: var(--c-text); }
+.tr-v:focus-visible { outline: 2px solid var(--light-cyan); outline-offset: 1px; }
+.tr-src { font-size: .72rem; color: var(--c-text-mute); }
+.tr-x { all: unset; cursor: pointer; width: 1.3rem; height: 1.3rem; line-height: 1.3rem; text-align: center; border-radius: 50%; color: var(--c-text-mute); font-size: 1rem; }
+.tr-x:hover { background: color-mix(in srgb, var(--light-magenta) 18%, transparent); color: var(--corp-magenta-text); }
+.tr-list-badge { font-size: var(--step--1); color: var(--c-text-dim); padding: .35rem 0; }
+.tr-conflict-card { padding: .8rem 1rem; border: 1px solid var(--light-magenta); border-radius: var(--radius-md); background: color-mix(in srgb, var(--light-magenta) 7%, transparent); }
+.tr-conflict-h { margin: 0 0 .5rem; font-weight: var(--weight-medium); }
+.tr-conflict-h::before { content: "⚠ "; color: var(--corp-magenta-text); }
+.tr-choices { display: flex; flex-wrap: wrap; gap: .5rem; }
+.tr-choice { display: grid; gap: .1rem; text-align: left; padding: .5rem .8rem; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--c-surface); cursor: pointer; }
+.tr-choice:hover { border-color: var(--light-cyan); }
+.tr-choice-v { font-weight: var(--weight-medium); }
+.tr-choice-s { font-size: .72rem; color: var(--c-text-mute); }
+.tr-add { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0 0 1rem; }
+.tr-add .docint-input { flex: 1 1 10rem; }
+.tr-pick { display: inline-flex; align-items: center; gap: .45rem; padding: .4rem .8rem; margin: 0 .5rem .5rem 0; border: 1px solid var(--border); border-radius: var(--radius-pill); cursor: pointer; font-size: var(--step--1); }
+.tr-pick:has(input:checked) { border-color: var(--light-cyan); background: color-mix(in srgb, var(--light-cyan) 8%, transparent); }
+.tr-map-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.tr-map-head h4 { margin: 0; }
+.tr-map-badge { font-family: var(--font-mono); font-size: .68rem; text-transform: uppercase; letter-spacing: .04em; padding: .2rem .55rem; border-radius: var(--radius-pill); border: 1px solid var(--light-magenta); color: var(--corp-magenta-text); }
+.tr-map-badge[data-ready="true"] { border-color: var(--light-cyan); color: var(--corp-cyan-text); }
+.tr-map-details summary { cursor: pointer; font-size: var(--step--1); color: var(--c-text-dim); padding: .3rem 0; }
+.tr-map-details[open] summary { margin-bottom: .5rem; }

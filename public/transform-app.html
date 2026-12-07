@@ -66,41 +66,40 @@
             <ol class="docint-pipe" data-a-pipe aria-label="Progress"></ol>
 
             <section class="tr-step" data-tr="sources">
-              <h3 class="docint-h">1 · Source information</h3>
+              <h3 class="docint-h">1 · Sources</h3>
               <div class="docint-drop" data-tr-drop tabindex="0" role="button" aria-label="Add source files">
                 <p><strong>Drop source files here</strong> or <span class="text-link">choose files</span></p>
-                <p class="docint-muted">Word (.docx), PDF, scans (JPEG/PNG), CSV or JSON. Up to 10 files, 10 MiB each.</p>
+                <p class="docint-muted">Word, PDF, scan, CSV or JSON.</p>
                 <input type="file" multiple hidden data-tr-input accept=".docx,.pdf,.jpg,.jpeg,.png,.csv,.json" />
               </div>
-              <label class="docint-check"><input type="checkbox" data-tr-model checked /> Use the local model to name values in unfamiliar documents</label>
+              <label class="docint-check"><input type="checkbox" data-tr-model checked /> Use AI for unfamiliar documents</label>
               <ul class="docint-rows" data-tr-sources></ul>
-              <div class="docint-actions"><button class="btn btn-primary" type="button" data-tr-commit disabled>Read the information</button></div>
+              <div class="docint-actions"><button class="btn btn-primary" type="button" data-tr-commit disabled>Read sources</button></div>
               <div class="docint-stage" data-tr-progress aria-live="polite"></div>
             </section>
 
             <section class="tr-step" data-tr="review" hidden>
-              <h3 class="docint-h">2 · Retrieved information</h3>
-              <p class="docint-muted">Check each value against its source. Retrieval is not verification: confirm what is right, correct what is not, and mark what is missing.</p>
-              <ul class="docint-problems" data-tr-problems></ul>
-              <div class="tr-table-wrap"><table class="tr-table" data-tr-data></table></div>
-              <form class="docint-inline-form" data-tr-add>
-                <label>Add a field<input class="docint-input" name="label" required maxlength="80" placeholder="Field name" /></label>
-                <label>Value<input class="docint-input" name="value" maxlength="400" placeholder="Leave empty if unknown" /></label>
+              <h3 class="docint-h">2 · Review</h3>
+              <p class="docint-muted">Edit anything that's wrong. Resolve any conflicts to continue.</p>
+              <div data-tr-data class="tr-review"></div>
+              <form class="tr-add" data-tr-add>
+                <input class="docint-input" name="label" required maxlength="80" placeholder="Add a field" />
+                <input class="docint-input" name="value" maxlength="400" placeholder="Value (optional)" />
                 <button class="btn btn-ghost" type="submit">Add</button>
               </form>
-              <div class="docint-actions"><button class="btn btn-primary" type="button" data-tr-confirm>Confirm this information</button></div>
+              <div class="docint-actions"><button class="btn btn-primary" type="button" data-tr-confirm>Continue</button></div>
             </section>
 
             <section class="tr-step" data-tr="templates" hidden>
-              <h3 class="docint-h">3 · Documents to produce</h3>
+              <h3 class="docint-h">3 · Documents</h3>
               <div class="tr-template-pick" data-tr-pick></div>
-              <p class="docint-muted">Need a template you don't have? Build it under <button type="button" class="text-link" data-tr-to-templates>Templates</button> from a sample document.</p>
+              <p class="docint-muted">Pick the documents to produce. Need another? <button type="button" class="text-link" data-tr-to-templates>Build a template</button>.</p>
               <div data-tr-maps></div>
               <div class="docint-actions"><button class="btn btn-primary" type="button" data-tr-generate disabled>Generate drafts</button></div>
             </section>
 
             <section class="tr-step" data-tr="outputs" hidden>
-              <h3 class="docint-h">4 · Drafts, approval and download</h3>
+              <h3 class="docint-h">4 · Approve & download</h3>
               <ul class="docint-rows" data-tr-outputs></ul>
               <p class="docint-note" data-tr-approval></p>
               <div class="docint-actions">

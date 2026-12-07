@@ -302,7 +302,7 @@ function renderApp(v) {
   $("[data-a-title]").textContent = a.title;
   $("[data-a-state]").textContent = STATE_LABEL[a.state] ?? a.state;
   $("[data-a-state]").dataset.status = a.state.toLowerCase();
-  $("[data-a-meta]").textContent = `${a.id} · information revision ${a.dataRevision}${a.confirmedRevision ? ` (confirmed ${a.confirmedRevision})` : ""} · ${a.state === "CLOSED_COMPLETE" ? "closed" : "files deleted automatically"} ${a.state === "CLOSED_COMPLETE" ? fmtDate(a.closedAt) + "; files deleted after " + fmtDate(a.expiresAt) : "after " + fmtDate(a.expiresAt)}`;
+  $("[data-a-meta]").textContent = `Revision ${a.dataRevision} · auto-deletes ${fmtDate(a.expiresAt)}`;
   const at = STEPS.findIndex(([, s]) => s.includes(a.state));
   $("[data-a-pipe]").replaceChildren(...STEPS.map(([label], i) => el("li", { "data-state": a.state === "FAILED" && i === Math.max(at, 0) ? "active" : i < at ? "done" : i === at ? "active" : "todo", text: label })));
   const created = a.state === "CREATED";
@@ -346,46 +346,38 @@ function renderApp(v) {
 
 function renderData(v, editable) {
   const ds = v.data;
-  $("[data-tr-problems]").replaceChildren(...v.dataProblems.map((p) => el("li", { text: p })));
   const rev = v.application.dataRevision;
   const op = (ops) => act("/data", { method: "PATCH", ...jsonBody({ revision: rev, ops }) });
-  const rows = ds.fields.map((f) => {
-    const val =
-      f.type === "list"
-        ? el("span", { text: `${(f.value ?? []).length} rows: ${(f.columns ?? []).join(", ")}` })
-        : f.status === "conflict"
-          ? el(
-              "div",
-              { class: "tr-conflict" },
-              el("span", { class: "docint-warn", text: "Sources disagree:" }),
-              f.observations.map((o, i) => el("button", { type: "button", class: "text-link", text: `Use “${o.text}” (${o.fileName})`, onclick: () => op([{ op: "choose", fieldId: f.id, observationIndex: i }]) })),
-            )
-          : el("input", { class: "docint-input", value: f.value ?? "", placeholder: "missing", disabled: !editable || f.status === "ignored", "aria-label": f.label, onchange: (e) => op([{ op: "set", fieldId: f.id, value: e.target.value.trim() ? e.target.value : null }]) });
-    const ev = f.observations.map((o) => `${o.fileName} · ${o.location}${o.method === "model" ? " · model" : o.method === "structured" ? "" : ` · ${o.method}`}${o.text && f.status !== "conflict" ? ` · “${o.text.slice(0, 60)}”` : ""}`);
-    return el(
-      "tr",
-      { "data-status": f.status },
-      el("td", {}, el("strong", { text: f.label }), el("div", { class: "docint-muted docint-mono", text: f.key })),
-      el("td", {}, val),
-      el("td", { class: "docint-muted", text: f.type }),
-      el("td", { class: "tr-evidence" }, ev.length ? ev.map((t) => el("div", { text: t })) : el("span", { class: "docint-muted", text: f.provenance === "manual" ? "Added by you" : "—" })),
+  const box = $("[data-tr-data]");
+  box.replaceChildren();
+  const srcLine = (f) =>
+    el("span", { class: "tr-src", text: !f.observations.length ? "added by you" : f.observations.length > 1 ? `${f.observations.length} sources` : f.observations[0].fileName });
+
+  // Conflicts first: the only thing that blocks progress.
+  for (const f of ds.fields.filter((x) => x.status === "conflict")) {
+    box.append(
       el(
-        "td",
-        {},
-        el("span", { class: "docint-status", "data-status": f.status === "confirmed" || f.status === "edited" ? "confirmed" : f.status === "conflict" || f.status === "unresolved" ? "needs_review" : "", text: f.status }),
-        editable && f.status !== "conflict"
-          ? el(
-              "div",
-              { class: "tr-actions" },
-              f.status !== "confirmed" && f.value !== null ? el("button", { type: "button", class: "text-link", text: "Confirm", onclick: () => op([{ op: "confirm", fieldId: f.id }]) }) : null,
-              f.status !== "ignored" ? el("button", { type: "button", class: "text-link", text: "Ignore", onclick: () => op([{ op: "ignore", fieldId: f.id }]) }) : null,
-              f.value !== null ? el("button", { type: "button", class: "text-link", text: "Mark missing", onclick: () => op([{ op: "unresolved", fieldId: f.id }]) }) : null,
-            )
-          : null,
+        "div",
+        { class: "tr-conflict-card" },
+        el("p", { class: "tr-conflict-h", text: f.label }),
+        el("div", { class: "tr-choices" }, f.observations.map((o, i) => el("button", { type: "button", class: "tr-choice", disabled: !editable, onclick: () => op([{ op: "choose", fieldId: f.id, observationIndex: i }]) }, el("span", { class: "tr-choice-v", text: o.text }), el("span", { class: "tr-choice-s", text: o.fileName })))),
       ),
     );
-  });
-  $("[data-tr-data]").replaceChildren(el("thead", {}, el("tr", {}, ["Field", "Value", "Type", "Evidence", "Status"].map((h) => el("th", { text: h })))), el("tbody", {}, rows));
+  }
+
+  const grid = el("div", { class: "tr-grid" });
+  for (const f of ds.fields) {
+    if (f.status === "conflict") continue;
+    const ignored = f.status === "ignored";
+    const cell = el("div", { class: "tr-cell", "data-status": f.status });
+    const top = el("div", { class: "tr-cell-top" }, el("span", { class: "tr-k", text: f.label }), editable ? el("button", { type: "button", class: "tr-x", title: ignored ? "Include" : "Ignore", text: ignored ? "+" : "×", onclick: () => op([ignored ? { op: "set", fieldId: f.id, value: f.value } : { op: "ignore", fieldId: f.id }]) }) : null);
+    let body;
+    if (f.type === "list") body = el("div", { class: "tr-list-badge", text: `${(f.value ?? []).length} rows · ${(f.columns ?? []).join(", ")}` });
+    else body = el("input", { class: "tr-v", value: f.value ?? "", placeholder: "—", disabled: !editable || ignored, "aria-label": f.label, onchange: (e) => op([{ op: "set", fieldId: f.id, value: e.target.value.trim() ? e.target.value : null }]) });
+    cell.append(top, body, srcLine(f));
+    grid.append(cell);
+  }
+  box.append(grid);
 }
 
 async function renderTemplates(v) {
@@ -395,18 +387,24 @@ async function renderTemplates(v) {
   const chosen = new Set(v.templates.map((t) => t.id));
   $("[data-tr-pick]").replaceChildren(
     ...(templates.length
-      ? templates.map((t) => el("label", { class: "docint-check" }, el("input", { type: "checkbox", value: t.id, checked: chosen.has(t.id), disabled: !editable, onchange: () => {
-          const ids = [...document.querySelectorAll("[data-tr-pick] input:checked")].map((i) => i.value);
-          act("/templates", { method: "PUT", ...jsonBody({ templateIds: ids }) });
-        } }), `${t.name} (v${t.version}, ${t.fieldCount} fields)`))
-      : [el("p", { class: "docint-note", text: "No templates yet. Build one under Templates from a blank or completed sample document." })]),
+      ? templates.map((t) =>
+          el(
+            "label",
+            { class: "tr-pick" },
+            el("input", { type: "checkbox", value: t.id, checked: chosen.has(t.id), disabled: !editable, onchange: () => act("/templates", { method: "PUT", ...jsonBody({ templateIds: [...document.querySelectorAll("[data-tr-pick] input:checked")].map((i) => i.value) }) }) }),
+            el("span", { text: t.name }),
+          ),
+        )
+      : [el("p", { class: "docint-note", text: "No templates yet — build one under Templates." })]),
   );
   const ds = v.data;
-  const srcOptions = (selected, list) => [el("option", { value: "", text: "— not mapped —" }), ...ds.fields.filter((f) => f.status !== "ignored" && (list ? f.type === "list" : f.type !== "list")).map((f) => el("option", { value: f.key, text: `${f.label}${typeof f.value === "string" ? ` = ${f.value.slice(0, 40)}` : f.value === null ? " (missing)" : ""}`, selected: selected === f.key }))];
+  const srcOptions = (selected, list) => [el("option", { value: "", text: "—" }), ...ds.fields.filter((f) => f.status !== "ignored" && (list ? f.type === "list" : f.type !== "list")).map((f) => el("option", { value: f.key, text: `${f.label}${typeof f.value === "string" ? ` = ${f.value.slice(0, 40)}` : f.value === null ? " (missing)" : ""}`, selected: selected === f.key }))];
   $("[data-tr-maps]").replaceChildren(
     ...v.templates.map((t) => {
       const map = t.map;
       const save = (fieldMaps, saveForReuse) => act(`/mappings/${t.id}`, { method: "PUT", ...jsonBody({ fieldMaps, save: saveForReuse }) });
+      const r = t.readiness;
+      const need = [...(r?.missing ?? []).map((x) => `${x} (no value)`), ...(r?.pending ?? []).map((x) => `${x} (approve)`), ...(r?.errors ?? [])];
       const rows = map.fieldMaps.map((m, i) => {
         const target = t.fields.find((f) => f.key === m.target) ?? t.lists.find((l) => l.key === m.target);
         const isList = !!t.lists.find((l) => l.key === m.target);
@@ -417,17 +415,22 @@ async function renderTemplates(v) {
           el("td", {}, el("strong", { text: target?.label ?? m.target }), target?.required ? el("span", { class: "docint-req", text: " required" }) : null),
           el("td", {}, el("select", { class: "docint-input", disabled: !editable, onchange: (e) => set({ sources: e.target.value ? [e.target.value] : [], status: "suggested", provenance: "manual" }) }, srcOptions(m.sources[0], isList))),
           el("td", {}, isList ? el("span", { class: "docint-muted", text: Object.entries(m.columns ?? {}).map(([k, c]) => `${k} ← ${c}`).join(", ") }) : el("select", { class: "docint-input", disabled: !editable, onchange: (e) => set({ operation: e.target.value }) }, ["copy", "trim", "upper", "lower", "title", "date_format", "parse_integer", "parse_decimal", "currency_format"].map((o) => el("option", { value: o, text: o.replace("_", " "), selected: m.operation === o })))),
-          el("td", {}, el("span", { class: "docint-status", "data-status": m.status === "approved" ? "confirmed" : "needs_review", text: `${m.status}${m.provenance ? ` · ${m.provenance.replace("_", " ")}` : ""}` }), editable && m.status !== "approved" && m.sources.length ? el("button", { type: "button", class: "text-link", text: "Approve", onclick: () => set({ status: "approved" }) }) : null),
+          el("td", {}, el("span", { class: "docint-status", "data-status": m.status === "approved" ? "confirmed" : "needs_review", text: m.status }), editable && m.status !== "approved" && m.sources.length ? el("button", { type: "button", class: "text-link", text: "Approve", onclick: () => set({ status: "approved" }) }) : null),
         );
       });
-      const r = t.readiness;
+      const details = el(
+        "details",
+        { class: "tr-map-details", ...(r?.ready ? {} : { open: true }) },
+        el("summary", { text: "Adjust mappings" }),
+        el("div", { class: "tr-table-wrap" }, el("table", { class: "tr-table" }, el("thead", {}, el("tr", {}, ["Field", "From", "Transform", ""].map((h) => el("th", { text: h })))), el("tbody", {}, rows))),
+        editable ? el("div", { class: "docint-actions" }, el("button", { type: "button", class: "btn btn-ghost", text: "Approve all", onclick: () => save(map.fieldMaps.map((x) => (x.sources.length ? { ...x, status: "approved" } : x)), false) }), el("button", { type: "button", class: "text-link", text: "Save for reuse", onclick: () => save(map.fieldMaps, true) })) : null,
+      );
       return el(
         "div",
-        { class: "docint-card tr-map" },
-        el("h4", { text: `${t.name} · v${t.version}` }),
-        el("p", { class: r?.ready ? "docint-muted" : "docint-warn", text: r?.ready ? "Ready to generate." : `Needs: ${[...(r?.missing ?? []).map((x) => `${x} (no value)`), ...(r?.pending ?? []).map((x) => `${x} (approve mapping)`), ...(r?.errors ?? [])].join("; ")}` }),
-        el("div", { class: "tr-table-wrap" }, el("table", { class: "tr-table" }, el("thead", {}, el("tr", {}, ["Template field", "Source", "Transform", "Mapping"].map((h) => el("th", { text: h })))), el("tbody", {}, rows))),
-        editable ? el("div", { class: "docint-actions" }, el("button", { type: "button", class: "btn btn-ghost", text: "Approve all suggestions", onclick: () => save(map.fieldMaps.map((x) => (x.sources.length ? { ...x, status: "approved" } : x)), false) }), el("button", { type: "button", class: "text-link", text: "Save mapping for reuse", onclick: () => save(map.fieldMaps, true) })) : null,
+        { class: "docint-card tr-map", "data-ready": String(!!r?.ready) },
+        el("div", { class: "tr-map-head" }, el("h4", { text: t.name }), el("span", { class: "tr-map-badge", "data-ready": String(!!r?.ready), text: r?.ready ? "Ready" : `${need.length} to fix` })),
+        el("p", { class: "docint-muted", text: r?.ready ? `${map.fieldMaps.length} fields mapped from your information.` : `Needs: ${need.join("; ")}` }),
+        details,
       );
     }),
   );

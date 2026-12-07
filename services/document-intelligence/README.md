@@ -86,6 +86,11 @@ One application per transaction:
 3. Select approved templates and approve the mappings, which are reusable.
 4. Generate drafts, approve them, download the ZIP, confirm receipt and close.
 
+**Live demo pack** (`fixtures/demo/`, clean synthetic documents):
+- Templates to build in the Templates tab: `directors-resolution.docx`, `share-transfer-form.docx`, `engagement-letter.docx`.
+- Sources to upload to an application: `share-transfer.json`, `directors.csv`.
+- Keys align, so mapping is exact and automatic. Regenerate with `.venv-docx/bin/python services/document-intelligence/scripts/make-demo.py` (needs python-docx).
+
 The model is optional; approved templates and maps generate with no inference. See `TRANSFORM_ARCHITECTURE.md`, `TRANSFORM_GAP_ANALYSIS.md`, and the Transform section of `DOCBENCH_RESULTS.md`.
 
 ## Hosted product (/document-intelligence/app)
