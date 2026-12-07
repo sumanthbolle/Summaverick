@@ -78,6 +78,16 @@ Generation and verification: 15–60 ms per document; every output passed verifi
 - 404 for `/api/document-intelligence/*`: the route must be in `run_worker_first` in `wrangler.jsonc`.
 - A stale `workerd` process can hold port 8799; stop it and restart `pnpm dev`.
 
+## Summaverick Transform (/transform)
+
+One application per transaction:
+1. Upload sources (Word, PDF, scans, CSV, JSON).
+2. Review the retrieved values with their evidence, and resolve conflicts.
+3. Select approved templates and approve the mappings, which are reusable.
+4. Generate drafts, approve them, download the ZIP, confirm receipt and close.
+
+The model is optional; approved templates and maps generate with no inference. See `TRANSFORM_ARCHITECTURE.md`, `TRANSFORM_GAP_ANALYSIS.md`, and the Transform section of `DOCBENCH_RESULTS.md`.
+
 ## Hosted product (/document-intelligence/app)
 
 Firms sign in by email link, build templates once and reuse them for jobs. Plan, decisions and runbook: `docs/document-intelligence-platform.md`.

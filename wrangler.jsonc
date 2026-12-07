@@ -23,7 +23,7 @@
       "/admin/*",
       // Every API route is the Worker's (without this, /api/* fell through to the 404 page).
       "/api/*",
-      "/document-intelligence/app", "/document-intelligence/q/*", "/document-intelligence/sign/*"
+      "/document-intelligence/app", "/document-intelligence/q/*", "/document-intelligence/sign/*", "/transform"
     ]
   },
   "routes": [

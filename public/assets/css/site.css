@@ -3490,3 +3490,26 @@ a.src-card__link:hover { border-color: var(--c-line-strong); }
 }
 .docint-preview [data-dropped="true"] { opacity: .45; text-decoration: line-through; }
 .docint-public { padding-top: clamp(6.5rem, 12vw, 8.5rem); }
+
+/* ---- Summaverick Transform (/transform) ---- */
+.tr-step { margin: 1.5rem 0 0; padding: 1.25rem 0 0; border-top: 1px solid var(--border); }
+.tr-step[hidden] { display: none; }
+.tr-table-wrap { overflow-x: auto; margin: .75rem 0 1rem; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.tr-table { width: 100%; border-collapse: collapse; font-size: var(--step--1); }
+.tr-table th { text-align: left; font-weight: var(--weight-medium); color: var(--c-text-dim); padding: .55rem .7rem; border-bottom: 1px solid var(--border); background: var(--c-surface); }
+.tr-table td { padding: .55rem .7rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+.tr-table tr:last-child td { border-bottom: 0; }
+.tr-table tr[data-status="conflict"] td, .tr-table tr[data-status="unmapped"] td { background: color-mix(in srgb, var(--light-magenta) 6%, transparent); }
+.tr-table tr[data-status="ignored"] td { opacity: .55; }
+.tr-table .docint-input { min-width: 12rem; }
+.tr-evidence { color: var(--c-text-dim); font-size: .78rem; max-width: 22rem; }
+.tr-evidence div + div { margin-top: .2rem; }
+.tr-actions { display: flex; flex-wrap: wrap; gap: .25rem .75rem; margin-top: .3rem; }
+.tr-conflict { display: grid; gap: .25rem; }
+.tr-template-pick { display: grid; gap: .4rem; margin: .5rem 0 1rem; }
+.tr-map { margin: 0 0 1rem; }
+.tr-map h4 { margin: 0; }
+.tr-close { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; margin-top: 1rem; }
+.docint-status[data-status="review"], .docint-status[data-status="template_selection"], .docint-status[data-status="generated"] { color: var(--corp-magenta-text); }
+.docint-status[data-status="closed_complete"] { color: var(--corp-cyan-text); }
+.docint-status[data-status="failed"] { color: var(--corp-magenta-text); border-color: var(--light-magenta); }

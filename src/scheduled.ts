@@ -16,6 +16,7 @@ export async function runScheduled(cron: string, env: Env): Promise<void> {
       // Document Intelligence: delete expired drafts and jobs (D1 rows + encrypted R2 objects), send due reminders.
       await import("./docint/store").then((m) => m.sweepDocint(env));
       await import("./docint/reminders").then((m) => m.sendDueReminders(env));
+      await import("./transform/api").then((m) => m.sweepTransform(env));
       break;
     default:
       console.warn("no scheduled handler for cron", cron);

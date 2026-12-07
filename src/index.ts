@@ -18,6 +18,7 @@ import { contactRoutes } from "./routes/contact";
 import { documentIntelligence } from "./routes/document-intelligence";
 import { docintRoutes } from "./docint/api";
 import { publicRoutes as docintPublicRoutes } from "./docint/public";
+import { transformRoutes } from "./transform/api";
 import { runScheduled } from "./scheduled";
 import { RETIRED_ARTICLE_SLUGS } from "./retired-articles";
 
@@ -39,6 +40,7 @@ const PAGES: Record<string, string> = {
   "/learn": "/learn.html",
   "/document-intelligence": "/document-intelligence.html",
   "/document-intelligence/app": "/docint-app",
+  "/transform": "/transform-app",
 };
 
 /** Retired paths → their permanent home. The query string is kept, so an old
@@ -71,6 +73,7 @@ const ROUTES: RouteDef[] = [
   ...contactRoutes(route),
   ...docintRoutes(route),
   ...docintPublicRoutes(route),
+  ...transformRoutes(route),
 ];
 
 /** Match a path against a pattern, capturing :params. */

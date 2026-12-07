@@ -124,6 +124,82 @@ Generated files from this run (Word, PDF, JSON) were kept outside the repository
 
 ---
 
+## Summaverick Transform: application lifecycle tests (added 7 December 2026)
+
+The handover *Summaverick Transform — architecture decision and Claude Code handover* moved the product to one application per transaction (`/transform`).
+
+- **API test:** `scripts/transform-e2e.mjs`, run against the local site (`pnpm dev:local`, D1 and R2 local, Gemma 4 E4B in Ollama 0.31.2, Apple M5 Pro).
+- **Sources:** fictional files written by the test, plus DocBench fixtures. `04_expected` is not used.
+- **Result:** 32/32 passed (2026-12-07T15:14:43.716Z).
+
+| Test | Result | Measured detail |
+|---|---|---|
+| Sign-in returns to /transform | Pass | redirect /transform |
+| Template from blank resolution | Pass | 10 fields (company.name, company.registration, transfer.quantity, transfer.from, transfer.to, transfer.currency, transfer.consideration, resolution.date, director.1, director.2) · builder analysis 9568 ms |
+| Create application | Pass | app_ffabc96cef88af3eab0b5c9b24001740 state CREATED |
+| No retrieval before commit | Pass | ran 0 |
+| Malformed attachment rejected before storage | Pass | 422 not_docx: This is not a Word .docx file (its contents do not match the extension). |
+| Disguised extension rejected | Pass | 415 Supported sources: Word (.docx), PDF, JPEG/PNG scans, CSV and JSON. |
+| Commit queues exactly one retrieval (idempotent) | Pass | 1 retrieval job(s), state PROCESSING |
+| Retrieval completes into REVIEW | Pass | 8925 ms wall · 4 sources · 18 values · model calls 1 (gemma4:e4b) |
+| Every value carries source attribution | Pass | company_name ← deal.json company.name; 01_resolution_example_A.docx document:p2[9:34] |
+| Conflicting observations kept, not overwritten | Pass | 2500 (deal.json) vs 2500 (deal-shares.csv) vs 2600 (deal-shares-amended.csv) |
+| Same name in two roles stays two fields (unfamiliar Word source) | Pass | Director name 1, Transferor |
+| Confirm blocked while a conflict is open | Pass | company name: the sources disagree (“Amber & Finch Demo Pte. Ltd.” in deal.json vs “Fable Quay Demo Pte. Ltd.” in 01_res |
+| Unrelated example document raises conflicts instead of overwriting | Pass | 2 further conflict(s) resolved in favour of deal.json |
+| Conflict resolved by a person (manual provenance) | Pass | revision 2 |
+| Stale revision refused | Pass | 409 stale |
+| Information confirmed | Pass | confirmed revision 2 |
+| Template selected; exact keys map automatically | Pass | 10/10 approved; readiness {"missing":[],"errors":[],"pending":[],"ready":true} |
+| Mapping approved and saved for reuse | Pass | {"missing":[],"errors":[],"pending":[],"ready":true} |
+| Unknown transform operator refused | Pass | 422 Unknown operation “eval”. |
+| Generate drafts | Pass | 35 ms · 01_resolution_blank — draft.docx |
+| Duplicate generate request makes no second artifact | Pass | 409 not_ready |
+| Draft holds the confirmed values and fixed wording | Pass | company, chosen quantity, fixed clause, draft marker |
+| Edit after generation invalidates drafts | Pass | state REVIEW, outputs 0 |
+| Approval of a superseded draft refused | Pass | 409 not_generated |
+| Approval binds revision, template version, map and hash | Pass | revision 3 · tpl_39846b514520540f49f5e6d81a314c61@v1 · map b11c475064b6eb0c |
+| ZIP package with final document and manifest | Pass | 01_resolution_blank.docx, manifest.json |
+| Close refused without receipt acknowledgement | Pass | Confirm that you have received and saved the files. |
+| Close with acknowledgement | Pass | retention until 2026-12-21T15:14:42.873Z |
+| Approved map reused on a second application | Pass | 10/10 from the saved map; drift [] |
+| Model disabled: retrieval and generation without inference | Pass | retrieval 2 ms, generation 14 ms (23 ms wall), model calls 0 |
+| Another firm cannot read or download | Pass | own-org lookup 404, other-org path 404 |
+| No extracted values in server logs | Pass | searched the wrangler log for company, person and registration values |
+
+**Browser run** of the same journey through `/transform` (Chrome, light theme): 19 seconds.
+- Sign-in, building the template and an application with a JSON and a CSV source.
+- Resolving the conflict in the review table, confirming, selecting the template, saving the mapping and generating.
+- A page refresh resumes the same application in the same state.
+- Approving, downloading the ZIP (37 KB, Word file plus manifest), acknowledging receipt and closing.
+
+No page errors; no horizontal scrolling at 390 px.
+
+**Mapping the handover's test table to these results**
+
+| Handover test | Covered by | Result |
+|---|---|---|
+| Create with multiple committed attachments | “Commit queues exactly one retrieval”, “Every value carries source attribution” | Pass |
+| Native source parsing (no model) | “Model disabled …” (JSON, 2 ms retrieval); DocBench deterministic runs | Pass |
+| Unfamiliar source | Example resolution as a source, hybrid E4B (1 model call) | Pass |
+| Missing/conflicting observations | “Conflicting observations kept”, “Unrelated example document raises conflicts”, “Confirm blocked …” | Pass |
+| Role ambiguity | “Same name in two roles stays two fields” | Pass (retrieval). Template-side role confusion in prose remains a DocBench S1 finding |
+| Template upload / selection | “Template from blank resolution”, “Template selected …” | Pass |
+| Mapping reuse + schema drift | “Approved map reused …” (API); unit test “reuses an approved map … flags schema drift” | Pass |
+| Model disabled | “Model disabled: retrieval and generation without inference” | Pass |
+| Generate multiple documents | One template per application in this run. Several templates per application are supported by the API (per-template status) but were not exercised end to end | **Not run** |
+| Revision after generation | “Edit after generation invalidates drafts”, “Approval of a superseded draft refused” | Pass |
+| Failure and retry | Idempotent commit and generate; superseded completions. A forced worker failure followed by `retry` was not exercised | **Partial** |
+| Approval / ZIP / closure | “Approval binds …”, “ZIP package …”, “Close refused without …”, “Close with acknowledgement” | Pass |
+| Privacy | “Another firm cannot read or download”, “No extracted values in server logs”; encrypted blobs | Pass |
+| Malformed attachments | “Malformed attachment rejected before storage”, “Disguised extension rejected” | Pass |
+
+**Transform limitations found**
+- **Processing is client-driven.** Work runs when the page calls `process`; it is durable and resumable, but nothing runs without an open page. Production should use a queue worker.
+- **XLSX sources are not implemented.** CSV and JSON are.
+- **Multi-template packages and forced-failure retry** have no end-to-end test yet (see the table above).
+- **PDF copies of outputs** exist in jobs but are not yet wired into Transform; outputs are Word only.
+
 ## Recorded results
 
 ### Environment (recorded)

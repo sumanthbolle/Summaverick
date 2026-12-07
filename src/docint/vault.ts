@@ -79,6 +79,10 @@ export const paths = {
   jobValues: (org: string, job: string) => `docint/${org}/jobs/${job}/values.json`,
   jobOutput: (org: string, job: string, out: string) => `docint/${org}/jobs/${job}/out/${out}.bin`,
   jobPrefix: (org: string, job: string) => `docint/${org}/jobs/${job}/`,
+  appSource: (org: string, app: string, att: string) => `docint/${org}/apps/${app}/src/${att}.bin`,
+  appData: (org: string, app: string) => `docint/${org}/apps/${app}/data.json`,
+  appOutput: (org: string, app: string, out: string) => `docint/${org}/apps/${app}/out/${out}.bin`,
+  appPrefix: (org: string, app: string) => `docint/${org}/apps/${app}/`,
 };
 
 export interface BlobStore {
@@ -100,7 +104,7 @@ export function r2Store(bucket: R2Bucket, secret: string | undefined): BlobStore
       return open(secret, org, path, new Uint8Array(await o.arrayBuffer()));
     },
     async deletePrefix(prefix) {
-      if (!/^docint\/[^/]+\/(drafts|templates|jobs)\/[^/]+\/$/.test(prefix)) throw new VaultError("Refusing a broad delete.");
+      if (!/^docint\/[^/]+\/(drafts|templates|jobs|apps)\/[^/]+\/$/.test(prefix)) throw new VaultError("Refusing a broad delete.");
       let n = 0;
       let cursor: string | undefined;
       do {

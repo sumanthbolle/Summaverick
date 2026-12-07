@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Transform — Summaverick</title><meta name="description" content="Upload a document, discover its reusable fields and generate the next one without rebuilding the format." /><meta name="robots" content="noindex, nofollow" />
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" /><link rel="icon" href="/assets/favicon.ico" sizes="48x48" /><link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" /><link rel="manifest" href="/assets/site.webmanifest" />
+  <link rel="preload" href="/assets/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin /><meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f5f7" /><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#050608" /><script>(function(){try{var t=localStorage.getItem("sv-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script><link rel="stylesheet" href="/assets/css/tokens.css" /><link rel="stylesheet" href="/assets/css/type.css" /><link rel="stylesheet" href="/assets/css/site.css" /><noscript><link rel="stylesheet" href="/assets/css/no-script.css" /></noscript>
+</head>
+<body class="corporate-page page-docint page-docint-app">
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="nav corporate-nav" id="nav"><a class="nav-brand" href="/" aria-label="Summaverick — home"><img class="brand-logo" src="/assets/img/summaverick-mark.webp" alt="" width="128" height="128" /><span class="brand-word">Summaverick</span></a><nav class="nav-links" aria-label="Primary"><a href="/products">Products</a><a href="/enterprise">Enterprise</a><a href="/technology">Technology</a><a href="/company">Company</a><a href="/ask-summaverick">Meet Summaverick</a></nav><div class="nav-actions"><a class="btn btn-primary nav-cta" href="/contact">Get in touch</a><button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch to dark appearance"><svg class="theme-icon theme-icon--moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" /></svg><svg class="theme-icon theme-icon--sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg></button><button class="nav-toggle" id="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-panel"><span class="nav-toggle-bars" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button></div></header>
+  <div class="nav-panel" id="nav-panel" hidden><nav aria-label="Mobile"><a href="/products">Products</a><a href="/products/everyday">Everyday</a><a href="/enterprise">Enterprise</a><a href="/technology">Technology</a><a href="/company">Company</a><a href="/ask-summaverick">Meet Summaverick</a><a href="/contact">Get in touch</a></nav></div>
+  <main id="main">
+    <section class="page-hero docint-hero docint-hero--app"><div class="container page-hero__grid"><div><h1>Summaverick <span class="grad-lime">Transform.</span></h1></div><div class="copy-stack"><p class="lead">Upload your information. Review what matters. Generate the documents you need.</p></div></div></section>
+
+    <section class="section docint docint-app" aria-label="Document Intelligence" data-no-reveal>
+      <div class="container">
+        <p class="docint-notice" data-app-notice aria-live="polite"></p>
+
+        <div class="docint-panel docint-signin" data-app-signin hidden>
+          <h2>Sign in</h2>
+          <p class="docint-muted">We email you a link. No password needed.</p>
+          <form class="docint-inline-form" data-signin-form>
+            <label class="visually-hidden" for="signin-email">Work email</label>
+            <input class="docint-input" id="signin-email" name="email" type="email" autocomplete="email" required placeholder="you@yourfirm.com" />
+            <button class="btn btn-primary" type="submit">Email me a sign-in link</button>
+          </form>
+          <p class="docint-note" data-signin-done hidden></p>
+        </div>
+
+        <div class="docint-panel" data-app-onboard hidden>
+          <h2>Create your firm's workspace</h2>
+          <p class="docint-muted">Templates, jobs and team members belong to the workspace. You can invite colleagues next.</p>
+          <form class="docint-inline-form" data-onboard-form>
+            <label class="visually-hidden" for="firm-name">Firm name</label>
+            <input class="docint-input" id="firm-name" name="firm" required minlength="2" maxlength="80" placeholder="Firm name" />
+            <button class="btn btn-primary" type="submit">Create workspace</button>
+          </form>
+        </div>
+
+        <div data-app-shell hidden>
+          <div class="docint-appbar">
+            <label class="visually-hidden" for="org-switch">Workspace</label>
+            <select class="docint-input docint-org" id="org-switch" data-org-switch></select>
+            <nav class="docint-tabs" aria-label="Sections">
+              <button type="button" data-app-tab="applications">Applications</button>
+              <button type="button" data-app-tab="templates">Templates</button>
+              <button type="button" data-app-tab="team">Team</button>
+              <button type="button" data-app-tab="activity">Activity</button>
+            </nav>
+            <span class="docint-muted docint-user" data-user-email></span>
+            <button type="button" class="text-link" data-signout>Sign out</button>
+          </div>
+
+          <!-- Applications -->
+          <div class="docint-panel" data-app-view="applications" hidden>
+            <div class="docint-panel-head"><h2>Applications</h2><button class="btn btn-primary" type="button" data-new-app>New application</button></div>
+            <ul class="docint-rows" data-apps></ul>
+          </div>
+
+          <!-- One application: one continuous workspace -->
+          <div class="docint-panel" data-app-view="application" hidden>
+            <button type="button" class="text-link" data-app-back>← All applications</button>
+            <div class="docint-panel-head"><h2 data-a-title></h2><span class="docint-status" data-a-state></span></div>
+            <p class="docint-muted" data-a-meta></p>
+            <ol class="docint-pipe" data-a-pipe aria-label="Progress"></ol>
+
+            <section class="tr-step" data-tr="sources">
+              <h3 class="docint-h">1 · Source information</h3>
+              <div class="docint-drop" data-tr-drop tabindex="0" role="button" aria-label="Add source files">
+                <p><strong>Drop source files here</strong> or <span class="text-link">choose files</span></p>
+                <p class="docint-muted">Word (.docx), PDF, scans (JPEG/PNG), CSV or JSON. Up to 10 files, 10 MiB each.</p>
+                <input type="file" multiple hidden data-tr-input accept=".docx,.pdf,.jpg,.jpeg,.png,.csv,.json" />
+              </div>
+              <label class="docint-check"><input type="checkbox" data-tr-model checked /> Use the local model to name values in unfamiliar documents</label>
+              <ul class="docint-rows" data-tr-sources></ul>
+              <div class="docint-actions"><button class="btn btn-primary" type="button" data-tr-commit disabled>Read the information</button></div>
+              <div class="docint-stage" data-tr-progress aria-live="polite"></div>
+            </section>
+
+            <section class="tr-step" data-tr="review" hidden>
+              <h3 class="docint-h">2 · Retrieved information</h3>
+              <p class="docint-muted">Check each value against its source. Retrieval is not verification: confirm what is right, correct what is not, and mark what is missing.</p>
+              <ul class="docint-problems" data-tr-problems></ul>
+              <div class="tr-table-wrap"><table class="tr-table" data-tr-data></table></div>
+              <form class="docint-inline-form" data-tr-add>
+                <label>Add a field<input class="docint-input" name="label" required maxlength="80" placeholder="Field name" /></label>
+                <label>Value<input class="docint-input" name="value" maxlength="400" placeholder="Leave empty if unknown" /></label>
+                <button class="btn btn-ghost" type="submit">Add</button>
+              </form>
+              <div class="docint-actions"><button class="btn btn-primary" type="button" data-tr-confirm>Confirm this information</button></div>
+            </section>
+
+            <section class="tr-step" data-tr="templates" hidden>
+              <h3 class="docint-h">3 · Documents to produce</h3>
+              <div class="tr-template-pick" data-tr-pick></div>
+              <p class="docint-muted">Need a template you don't have? Build it under <button type="button" class="text-link" data-tr-to-templates>Templates</button> from a sample document.</p>
+              <div data-tr-maps></div>
+              <div class="docint-actions"><button class="btn btn-primary" type="button" data-tr-generate disabled>Generate drafts</button></div>
+            </section>
+
+            <section class="tr-step" data-tr="outputs" hidden>
+              <h3 class="docint-h">4 · Drafts, approval and download</h3>
+              <ul class="docint-rows" data-tr-outputs></ul>
+              <p class="docint-note" data-tr-approval></p>
+              <div class="docint-actions">
+                <button class="btn btn-primary" type="button" data-tr-approve hidden>Approve these drafts</button>
+                <a class="btn btn-primary" data-tr-zip hidden>Download all (ZIP)</a>
+              </div>
+              <div class="tr-close" data-tr-close hidden>
+                <label class="docint-check"><input type="checkbox" data-tr-ack /> I have received and saved the approved files.</label>
+                <button class="btn btn-ghost" type="button" data-tr-close-btn disabled>Close application</button>
+              </div>
+            </section>
+            <button type="button" class="text-link docint-danger" data-tr-cancel>Cancel application</button>
+          </div>
+
+          <!-- Templates -->
+          <div class="docint-panel" data-app-view="templates" hidden>
+            <div class="docint-panel-head"><h2>Templates</h2><button class="btn btn-primary" type="button" data-new-template>New template</button></div>
+            <ul class="docint-cards" data-templates></ul>
+            <div data-drafts-wrap hidden><h3 class="docint-h">In progress</h3><ul class="docint-rows" data-drafts></ul></div>
+          </div>
+
+          <!-- Template builder -->
+          <div data-app-view="builder" hidden>
+            <button type="button" class="text-link" data-builder-back>← Templates</button>
+            <div class="docint-builder-name"><label for="draft-name">Template name</label><input class="docint-input" id="draft-name" data-draft-name maxlength="100" placeholder="e.g. Share transfer — directors' resolution" /></div>
+        <ol class="docint-steps" aria-label="Steps">
+          <li data-step-tab="import" aria-current="step"><span class="step-dot" aria-hidden="true"></span>Import</li>
+          <li data-step-tab="map"><span class="step-dot" aria-hidden="true"></span>Understand and map</li>
+        </ol>
+
+        <div class="docint-offline" data-offline hidden>
+          <h2>This demo is not available right now</h2>
+          <p>Get in touch to arrange a walkthrough.</p>
+        </div>
+
+        <!-- Step 1 -->
+        <div class="docint-panel" data-step="import">
+          <div class="docint-drop" data-drop tabindex="0" role="button" aria-label="Choose Word documents to upload">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>
+            <p><strong>Drop Word or PDF files here</strong> or <span class="text-link">choose files</span></p>
+            <p class="docint-muted">Up to 5 files, 10 MiB each.</p>
+            <input type="file" accept=".docx,.pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf" multiple hidden data-file-input />
+          </div>
+          <ul class="docint-files" data-files aria-live="polite"></ul>
+          <p class="docint-note" data-compare-hint hidden>Learning from examples: if these are completed copies of the same document, keep one as the template source and mark the others “Completed example”: what differs becomes a field. Mark records about this transaction “Supporting evidence”: their values are checked against the template and conflicts must be resolved.</p>
+          <div class="docint-formats">
+            <p><strong>Word .docx</strong> Full support: analysis, reusable template and a generated, editable Word file.</p>
+            <p><strong>PDF with a text layer</strong> Form fields and placeholders (xx, ____, [Name], DD MM YYYY) are filled; other places are listed in the field report.</p>
+            <p><strong>Legacy .doc, scans, images</strong> Not available in this demo. Open a .doc in Word and save it as .docx first.</p>
+            <p><strong>Not accepted</strong> Macro-enabled, password-protected, signed or embedded-object documents.</p>
+          </div>
+          <div class="docint-actions">
+            <button class="btn btn-primary btn-lg" type="button" data-analyse disabled>Analyse documents</button>
+            <button class="btn btn-ghost btn-lg" type="button" data-samples>Try sample documents</button>
+          </div>
+          <p class="docint-notice" data-notice></p>
+        </div>
+
+        <!-- Step 2 -->
+        <div class="docint-panel" data-step="map" hidden>
+          <div class="docint-stage" data-stage aria-live="polite"></div>
+          <div class="docint-map">
+            <aside class="docint-doclist" aria-label="Documents"><h2 class="docint-h">Documents</h2><ul data-doclist></ul></aside>
+            <div class="docint-preview-wrap">
+              <div class="docint-preview-head"><h2 class="docint-h" data-preview-title>Preview</h2><span class="docint-badge">Approximate preview</span></div>
+              <div class="docint-preview" data-preview tabindex="0" aria-label="Document preview. Select text to add a field."></div>
+              <div class="docint-selection" data-selection hidden>
+                <span data-selection-text></span>
+                <button class="btn btn-primary" type="button" data-add-field>Add as new field</button>
+                <select data-add-to aria-label="Add the selection to an existing field"><option value="">Add to field…</option></select>
+              </div>
+            </div>
+            <aside class="docint-fields" aria-label="Fields">
+              <div class="docint-fields-head"><h2 class="docint-h">Fields</h2><span class="docint-muted" data-field-count></span><button class="text-link" type="button" data-undo disabled>Undo</button></div>
+              <div class="docint-bulk"><button class="btn btn-ghost" type="button" data-confirm-all>Confirm all suggestions</button></div>
+              <div class="docint-review" data-review></div>
+              <div class="docint-review" data-lists></div>
+              <ul class="docint-fieldlist" data-fieldlist></ul>
+            </aside>
+          </div>
+          <div class="docint-approve">
+            <ul class="docint-problems" data-problems></ul>
+            <button class="btn btn-primary btn-lg" type="button" data-approve disabled>Approve and save to library</button>
+          </div>
+        </div>
+
+          </div>
+
+          <!-- Team -->
+          <div class="docint-panel" data-app-view="team" hidden>
+            <div class="docint-panel-head"><h2 data-team-org>Team</h2></div>
+            <p class="docint-muted" data-team-retention></p>
+            <ul class="docint-rows" data-members></ul>
+            <form class="docint-inline-form" data-invite-form>
+              <label>Invite by email<input class="docint-input" name="email" type="email" required /></label>
+              <label>Role<select class="docint-input" name="role"><option value="member">Member</option><option value="admin">Admin</option></select></label>
+              <button class="btn btn-ghost" type="submit">Send invitation</button>
+            </form>
+          </div>
+
+          <!-- Activity -->
+          <div class="docint-panel" data-app-view="activity" hidden>
+            <div class="docint-panel-head"><h2>Activity</h2></div>
+            <ul class="docint-rows" data-audit></ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="footer corporate-footer"><div class="container footer-grid"><div class="footer-brand"><span class="footer-mark"><img class="footer-logo" src="/assets/img/summaverick-mark.webp" alt="" width="128" height="128" /><span class="brand-word">Summaverick</span></span><p>AI products and intelligent systems.</p></div><nav aria-label="Products"><p class="footer-head">Products</p><a href="/products">Portfolio</a><a href="/products/everyday">Everyday</a><a href="/everyday/support">Everyday support</a><a href="/ask-summaverick">Meet Summaverick</a></nav><nav aria-label="Enterprise"><p class="footer-head">Enterprise</p><a href="/enterprise">Solutions</a><a href="/technology">Technology</a><a href="/contact">Get in touch</a></nav><nav aria-label="Company"><p class="footer-head">Company</p><a href="/company">About</a><a href="/insights">Insights</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="https://www.linkedin.com/company/summaverick/" rel="noopener">LinkedIn</a></nav></div><div class="container footer-base"><p>© <span data-year>2026</span> SUMMAVERICK LLP</p><a href="mailto:hello@summaverick.com">hello@summaverick.com</a></div></footer>
+  <script type="module" src="/assets/js/corporate.js"></script>
+  <script type="module" src="/assets/js/transform.js"></script>
+</body></html>

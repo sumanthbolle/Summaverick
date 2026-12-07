@@ -269,7 +269,7 @@ export function authRoutes(route: RouteMaker): RouteDef[] {
 /** Where a sign-in link may return to: only known app paths on this origin (no open redirect). */
 function safeNext(raw: unknown): string | null {
   const s = typeof raw === "string" ? raw : "";
-  return /^\/document-intelligence\/app(?:\?[\w=&%.-]*)?$/.test(s) ? s : null;
+  return /^\/(?:document-intelligence\/app|transform)(?:\?[\w=&%.-]*)?$/.test(s) ? s : null;
 }
 
 function toArrayBuffer(u: Uint8Array): ArrayBuffer {
