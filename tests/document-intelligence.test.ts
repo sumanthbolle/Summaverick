@@ -410,3 +410,61 @@ describe("PDF (analysis only)", () => {
     expect(() => s.generate(a.version, { [a.fields[0]!.key]: "x" })).toThrow(/analysis-only/);
   });
 });
+
+describe("repeating rows (lists)", () => {
+  async function directors() {
+    const s = new Session();
+    const d = await s.addDocument("A.docx", A, "template");
+    d.analysis = { status: "done" };
+    const n1 = block(d.ir, "Daniel Ferreira-Lim");
+    const n2 = block(d.ir, "Priyanka Vaswani");
+    const slots = d.ir.blocks.filter((b) => b.kind === "blank_slot");
+    const at = (b: typeof n1, t: string) => ({ documentId: d.id, blockId: b.id, start: b.text.indexOf(t), end: b.text.indexOf(t) + t.length });
+    s.applyOps(s.version, [
+      { op: "add_field", ...at(n1, "Daniel Ferreira-Lim"), label: "Director name 1" },
+      { op: "add_field", ...at(n2, "Priyanka Vaswani"), label: "Director name 2" },
+    ]);
+    // Blank date slots become fields through the slot anchor.
+    s.fields.push(
+      { id: "f_d1", key: "date_1", label: "Date 1", type: "date", group: "Signatures", required: true, status: "needs_review", provenance: "pattern", note: null, options: [], occurrences: [{ documentId: d.id, anchor: { blankSlotId: slots[0]!.id } }] },
+      { id: "f_d2", key: "date_2", label: "Date 2", type: "date", group: "Signatures", required: true, status: "needs_review", provenance: "pattern", note: null, options: [], occurrences: [{ documentId: d.id, anchor: { blankSlotId: slots[1]!.id } }] },
+    );
+    s.applyOps(s.version, [{ op: "make_repeat", documentId: d.id, blockId: n1.id, label: "Directors" }]);
+    return { s, d };
+  }
+
+  it("turns a table row into a list and removes the example row's fields", async () => {
+    const { s } = await directors();
+    expect(s.repeats).toHaveLength(1);
+    expect(s.repeats[0]!.key).toBe("directors");
+    expect(s.repeats[0]!.dropBlockIds.length).toBeGreaterThan(0);
+    expect(s.fields.map((f) => f.label).sort()).toEqual(["Date", "Director name"]);
+  });
+
+  it("generates one row per entry, drops the example row and passes validation", async () => {
+    const { s } = await directors();
+    s.applyOps(s.version, s.fields.map((f) => ({ op: "update", fieldId: f.id, status: "confirmed" })));
+    const a = s.approve();
+    expect(a.repeats[0]!.fieldKeys).toHaveLength(2);
+    const nameKey = a.fields.find((f) => f.label === "Director name")!.key;
+    const dateKey = a.fields.find((f) => f.label === "Date")!.key;
+    const people = ["Ana Lim", "Bo Tan", "Chen Wei"].map((n, i) => ({ [nameKey]: n, [dateKey]: `2027-01-0${i + 1}` }));
+    const g = s.generate(a.version, { directors: people });
+    const text = analyseDocx(g.outputs[0]!.bytes, "A.docx", "x").blocks.map((b) => b.text);
+    for (const n of ["Ana Lim", "Bo Tan", "Chen Wei"]) expect(text).toContain(n);
+    expect(text.join("\n")).not.toContain("Priyanka Vaswani");
+    expect(text.join("\n")).not.toContain("Daniel Ferreira-Lim");
+    expect(text.join("\n")).toContain("3 January 2027");
+    expect(() => s.generate(a.version, { directors: [] })).toThrow(/at least one entry/);
+  });
+
+  it("keeps one token row per list in the reusable template", async () => {
+    const { s } = await directors();
+    s.applyOps(s.version, s.fields.map((f) => ({ op: "update", fieldId: f.id, status: "confirmed" })));
+    const a = s.approve();
+    const tpl = unzipSync(a.templateBundle.bytes)["templates/A.template.docx"]!;
+    const text = analyseDocx(tpl, "t.docx", "t").blocks.map((b) => b.text).join("\n");
+    expect(text).toMatch(/\{\{directors\.director_name\}\}/);
+    expect(text).not.toContain("Priyanka");
+  });
+});

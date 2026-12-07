@@ -49,10 +49,11 @@ function view(s: Session, provider: object, extra: Record<string, unknown> = {})
     provider,
     documents: docs,
     fields,
+    repeats: s.repeats.map((g) => ({ id: g.id, key: g.key, label: g.label, documentId: g.documentId, rowBlockIds: g.rowBlockIds, dropBlockIds: g.dropBlockIds, fieldIds: g.fieldIds })),
     reviewItems: s.reviewItems.map((r) => ({ ...r, fieldId: r.fieldKey ? fieldKeyToId.get(r.fieldKey) ?? null : null })),
     approvalProblems: s.state === "empty" ? [] : s.approvalProblems(),
     approved: s.approved
-      ? { generatable: [...s.documents.values()].some((d) => d.role === "template" && d.format === "docx"), version: s.approved.version, schemaVersion: s.approved.schemaVersion, approvedAt: s.approved.approvedAt, residualWarnings: s.approved.residualWarnings, templateBundleId: s.approved.templateBundle.id, fields: s.approved.fields.map((f) => ({ key: f.key, label: f.label, type: f.type, group: f.group, required: f.required, options: f.options, example: f.occurrences.map((o) => (isSlot(o.anchor) ? "" : o.anchor.expectedText)).find(Boolean) ?? "" })) }
+      ? { generatable: [...s.documents.values()].some((d) => d.role === "template" && d.format === "docx"), version: s.approved.version, schemaVersion: s.approved.schemaVersion, approvedAt: s.approved.approvedAt, residualWarnings: s.approved.residualWarnings, templateBundleId: s.approved.templateBundle.id, lists: s.approved.repeats.map((g) => ({ key: g.key, label: g.label, fieldKeys: g.fieldKeys })), fields: s.approved.fields.map((f) => ({ key: f.key, label: f.label, type: f.type, group: f.group, required: f.required, options: f.options, example: f.occurrences.map((o) => (isSlot(o.anchor) ? "" : o.anchor.expectedText)).find(Boolean) ?? "" })) }
       : null,
     outputs: [...s.outputs.values()].map((o) => ({ id: o.id, name: o.name, bytes: o.bytes.length })),
     manifest: s.manifest,

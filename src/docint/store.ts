@@ -6,7 +6,7 @@
 import type { Env } from "../types";
 import { newId, nowMs } from "../lib/json";
 import { paths, r2Store, type BlobStore } from "./vault";
-import { Session, type SessionSnapshot, type Field } from "../../services/document-intelligence/src/workspace.ts";
+import { Session, type SessionSnapshot, type Field, type ApprovedRepeat } from "../../services/document-intelligence/src/workspace.ts";
 import type { DocumentIR } from "../../services/document-intelligence/src/docx.ts";
 
 export type Role = "owner" | "admin" | "member";
@@ -185,6 +185,7 @@ export interface TemplateSchema {
   schemaVersion: string;
   mappingVersion: number;
   fields: Field[];
+  repeats?: ApprovedRepeat[];
   residualWarnings: string[];
 }
 

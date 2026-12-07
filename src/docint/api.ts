@@ -117,9 +117,11 @@ function cleanName(s: unknown, max = 120): string {
   return String(s ?? "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, max);
 }
 
-/** Field list a form needs: no anchors, plus the first example and a hint. */
-function formFields(fields: Field[]) {
+/** Field list a form needs: no anchors, plus the first example and which list a column belongs to. */
+function formFields(fields: Field[], repeats: TemplateSchema["repeats"] = []) {
+  const listOf = new Map((repeats ?? []).flatMap((g) => g.fieldKeys.map((k) => [k, g.key] as const)));
   return fields.map((f) => ({
+    list: listOf.get(f.key) ?? null,
     key: f.key,
     label: f.label,
     type: f.type,
@@ -363,7 +365,7 @@ export function docintRoutes(route: RouteMaker): RouteDef[] {
           await store.put(m.org, paths.templateIr(m.org, tplId, version, d.id), new TextEncoder().encode(JSON.stringify(d.ir)));
         }
         await store.put(m.org, paths.templateBundle(m.org, tplId, version), approved.templateBundle.bytes);
-        const schema: TemplateSchema = { schemaVersion: approved.schemaVersion, mappingVersion: approved.version, fields: approved.fields, residualWarnings: approved.residualWarnings };
+        const schema: TemplateSchema = { schemaVersion: approved.schemaVersion, mappingVersion: approved.version, fields: approved.fields, repeats: approved.repeats, residualWarnings: approved.residualWarnings };
         await ctx.env.DB.prepare(`INSERT INTO di_templates (id, version, org_id, name, description, schema_json, documents_json, approved_by, approved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
           .bind(tplId, version, m.org, row.name, null, JSON.stringify(schema), JSON.stringify(docs), m.u.userId, nowMs())
           .run();
@@ -390,7 +392,7 @@ export function docintRoutes(route: RouteMaker): RouteDef[] {
       try {
         const t = await getTemplate(ctx.env, m.org, ctx.params.tpl ?? "");
         const schema = JSON.parse(t.schema_json) as TemplateSchema;
-        return ok({ template: { id: t.id, version: t.version, name: t.name, approvedAt: t.approved_at, documents: JSON.parse(t.documents_json), fields: formFields(schema.fields), residualWarnings: schema.residualWarnings } });
+        return ok({ template: { id: t.id, version: t.version, name: t.name, approvedAt: t.approved_at, documents: JSON.parse(t.documents_json), fields: formFields(schema.fields, schema.repeats), lists: (schema.repeats ?? []).map((g) => ({ key: g.key, label: g.label, fieldKeys: g.fieldKeys })), residualWarnings: schema.residualWarnings } });
       } catch (e) {
         return fail(e);
       }
@@ -495,10 +497,15 @@ export function docintRoutes(route: RouteMaker): RouteDef[] {
         const job = await getJob(ctx.env, m.org, ctx.params.job ?? "");
         if (!["draft", "awaiting_client", "in_review"].includes(job.status)) return error(409, "locked", "This job is approved. Reopen it to change values.");
         const t = await getTemplate(ctx.env, m.org, job.template_id, job.template_version);
-        const keys = new Set((JSON.parse(t.schema_json) as TemplateSchema).fields.map((f) => f.key));
+        const sch = JSON.parse(t.schema_json) as TemplateSchema;
+        const keys = new Set(sch.fields.map((f) => f.key));
+        const lists = new Set((sch.repeats ?? []).map((g) => g.key));
         const body = await readJson<{ values?: Record<string, unknown> }>(req);
         const values = await jobValues(ctx.env, job);
-        for (const [k, v] of Object.entries(body?.values ?? {})) if (keys.has(k)) values[k] = String(v ?? "").slice(0, 4000);
+        for (const [k, v] of Object.entries(body?.values ?? {})) {
+          if (lists.has(k)) values[k] = JSON.stringify(Array.isArray(v) ? v.slice(0, 200) : []).slice(0, 200_000);
+          else if (keys.has(k)) values[k] = String(v ?? "").slice(0, 4000);
+        }
         await putJobValues(ctx.env, job, values);
         await touchJob(ctx.env, job, job.status === "in_review" ? "draft" : job.status, true);
         return ok(await jobView(ctx.env, m.org, job.id, m.role, m.u.userId));
@@ -654,7 +661,7 @@ export async function produce(env: Env, job: JobRow, final: boolean): Promise<Jo
   const schema = JSON.parse(t.schema_json) as TemplateSchema;
   const docs = await templateDocuments(env, t);
   const values = await jobValues(env, job);
-  const result = generateDocuments({ fields: schema.fields, schemaVersion: schema.schemaVersion, version: schema.mappingVersion }, docs, values, { draftMarker: !final });
+  const result = generateDocuments({ fields: schema.fields, schemaVersion: schema.schemaVersion, version: schema.mappingVersion, repeats: schema.repeats ?? [] }, docs, values, { draftMarker: !final });
   // A new set replaces the previous one of the same kind; drafts are dropped when finals are made.
   await dropOutputs(env, job, (o) => o.final === final || final);
   const stored: JobOutput[] = [];
@@ -696,7 +703,8 @@ export async function jobView(env: Env, orgId: string, jobId: string, role: Role
       template: { id: t.id, version: t.version, name: t.name },
       canApprove: job.status === "in_review" && (atLeast(role, "admin") || job.reviewer_id === userId) && !(many && job.created_by === userId),
     },
-    fields: formFields(schema.fields),
+    fields: formFields(schema.fields, schema.repeats),
+    lists: (schema.repeats ?? []).map((g) => ({ key: g.key, label: g.label, fieldKeys: g.fieldKeys })),
     values,
     outputs: outputsOf(job),
     links: links.results ?? [],

@@ -16,6 +16,7 @@ import {
   type Anchor,
   type DocumentIR,
   type Edit,
+  type RepeatSpec,
   type ValidationReport,
 } from "./docx.ts";
 import { discover, FIELD_TYPES, safeKey, type FieldType, type Occurrence, type ReviewItem } from "./discovery.ts";
@@ -38,6 +39,20 @@ export interface Field {
   note: string | null;
   options: string[];
   occurrences: Occurrence[];
+}
+
+/** A table row generated once per list item (directors, transferors, shareholders). */
+export interface RepeatGroup {
+  id: string;
+  key: string;
+  label: string;
+  documentId: string;
+  /** The template row's passages (cells) in order. */
+  rowBlockIds: string[];
+  /** Example rows in the original that are removed from the output. */
+  dropBlockIds: string[];
+  /** Field ids whose occurrences sit in the template row. */
+  fieldIds: string[];
 }
 
 export interface DocEntry {
@@ -77,9 +92,20 @@ export interface Approved {
   version: number;
   schemaVersion: string;
   fields: Field[];
+  repeats: ApprovedRepeat[];
   templateBundle: Output;
   residualWarnings: string[];
   approvedAt: string;
+}
+
+/** An approved list: its row, the example rows removed, and the keys of its column fields. */
+export interface ApprovedRepeat {
+  key: string;
+  label: string;
+  documentId: string;
+  rowBlockIds: string[];
+  dropBlockIds: string[];
+  fieldKeys: string[];
 }
 
 export class Session {
@@ -90,6 +116,7 @@ export class Session {
   documents = new Map<string, DocEntry>();
   fields: Field[] = [];
   reviewItems: ReviewItem[] = [];
+  repeats: RepeatGroup[] = [];
   version = 0;
   state: SessionState = "empty";
   jobs = new Map<string, Job>();
@@ -313,6 +340,24 @@ export class Session {
         }
         case "delete_field": {
           this.fields = this.fields.filter((x) => x.id !== op.fieldId);
+          for (const g of this.repeats) g.fieldIds = g.fieldIds.filter((id) => id !== op.fieldId);
+          break;
+        }
+        case "make_repeat": {
+          this.makeRepeat(op.documentId, op.blockId, op.label);
+          break;
+        }
+        case "update_repeat": {
+          const g = this.repeats.find((x) => x.id === op.repeatId);
+          if (!g) throw new DocError("not_found", "No such list.");
+          if (op.label !== undefined) {
+            g.label = String(op.label).slice(0, 60) || g.label;
+            g.key = this.uniqueRepeatKey(safeKey(g.label, g.key), g.id);
+          }
+          break;
+        }
+        case "remove_repeat": {
+          this.repeats = this.repeats.filter((x) => x.id !== op.repeatId);
           break;
         }
         default:
@@ -322,6 +367,56 @@ export class Session {
     this.version++;
     this.invalidate();
     if (this.state !== "analysing") this.state = "review";
+  }
+
+  private uniqueRepeatKey(key: string, exceptId?: string): string {
+    const taken = new Set([...this.fields.map((f) => f.key), ...this.repeats.filter((r) => r.id !== exceptId).map((r) => r.key)]);
+    let k = key;
+    for (let i = 2; taken.has(k); i++) k = `${key}_${i}`;
+    return k;
+  }
+
+  /**
+   * Turns the table row holding `blockId` into a list. Following rows of the same table
+   * with the same number of cells whose filled cells were all mapped as fields are treated
+   * as examples: their fields are removed and the rows are dropped from generated documents.
+   */
+  private makeRepeat(documentId: string, blockId: string, label?: string) {
+    const d = this.documents.get(documentId);
+    if (!d || d.format !== "docx") throw new DocError("not_found", "Lists work in Word documents only.");
+    const b = d.ir.blocks.find((x) => x.id === blockId);
+    if (!b?.table) throw new DocError("not_in_table", "Pick a cell inside a table row.");
+    const t = b.table.t;
+    const rowOf = (r: number) => d.ir.blocks.filter((x) => x.table && x.table.t === t && x.table.r === r && x.part === b.part);
+    const row = rowOf(b.table.r);
+    if (this.repeats.some((g) => g.documentId === documentId && g.rowBlockIds.some((id) => row.some((x) => x.id === id)))) throw new DocError("already_list", "This row is already a list.");
+    const inBlocks = (ids: Set<string>) => (f: Field) => f.occurrences.some((o) => o.documentId === documentId && ids.has(isSlot(o.anchor) ? o.anchor.blankSlotId : o.anchor.blockId));
+    const rowIds = new Set(row.map((x) => x.id));
+    const rowFields = this.fields.filter(inBlocks(rowIds));
+    if (!rowFields.length) throw new DocError("no_fields", "Map at least one field in this row first.");
+    if (rowFields.some((f) => f.occurrences.some((o) => o.documentId !== documentId || !rowIds.has(isSlot(o.anchor) ? o.anchor.blankSlotId : o.anchor.blockId)))) {
+      throw new DocError("field_outside_row", "A field in this row also appears elsewhere. Split it first so the list field lives only in the row.");
+    }
+    const drop: string[] = [];
+    const cellCount = new Set(row.map((x) => x.table!.c)).size;
+    for (let r = b.table.r + 1; ; r++) {
+      const next = rowOf(r);
+      if (!next.length || new Set(next.map((x) => x.table!.c)).size !== cellCount) break;
+      const ids = new Set(next.map((x) => x.id));
+      const nextFields = this.fields.filter(inBlocks(ids));
+      const filled = next.filter((x) => x.text.trim() && x.kind !== "blank_slot");
+      const covered = filled.every((x) => nextFields.some((f) => f.occurrences.some((o) => !isSlot(o.anchor) && o.anchor.blockId === x.id)));
+      if (!nextFields.length || !covered) break;
+      drop.push(...next.map((x) => x.id));
+      this.fields = this.fields.filter((f) => !nextFields.includes(f));
+    }
+    for (const f of rowFields) {
+      f.label = f.label.replace(/\s*(\(?\d+\)?|#\d+)$/, "") || f.label;
+      f.key = this.uniqueKey(f.key.replace(/_\d+$/, ""), f.id);
+      f.status = "needs_review";
+    }
+    const name = String(label || rowFields[0]?.group || "List").slice(0, 60);
+    this.repeats.push({ id: `r_${randomBytes(4).toString("hex")}`, key: this.uniqueRepeatKey(safeKey(name, "list")), label: name, documentId, rowBlockIds: row.map((x) => x.id), dropBlockIds: drop, fieldIds: rowFields.map((f) => f.id) });
   }
 
   /** Observed values per occurrence, and whether they disagree (shown for review). */
@@ -380,14 +475,24 @@ export class Session {
     const problems = this.approvalProblems();
     if (problems.length) throw new DocError("not_ready", problems.join(" "));
     const fields: Field[] = structuredClone(this.fields.filter((f) => f.status === "confirmed"));
+    const repeats: ApprovedRepeat[] = this.repeats
+      .map((g) => ({ key: g.key, label: g.label, documentId: g.documentId, rowBlockIds: g.rowBlockIds, dropBlockIds: g.dropBlockIds, fieldKeys: fields.filter((f) => g.fieldIds.includes(f.id)).map((f) => f.key) }))
+      .filter((g) => g.fieldKeys.length);
     const templates = [...this.documents.values()].filter((d) => d.role === "template" && d.format === "docx");
     const analysed = [...this.documents.values()].filter((d) => d.role === "template");
     const files: Record<string, Uint8Array> = {};
     const residual: string[] = [];
     for (const d of templates) {
       const edits: Edit[] = [];
-      for (const f of fields) for (const o of f.occurrences) if (o.documentId === d.id) edits.push({ anchor: o.anchor, value: `{{${f.key}}}` });
-      const r = renderDocx(d.bytes, d.fileName, d.ir, edits, { draftMarker: false, stripMetadata: true });
+      const listKeys = new Set(repeats.flatMap((g) => g.fieldKeys));
+      for (const f of fields) if (!listKeys.has(f.key)) for (const o of f.occurrences) if (o.documentId === d.id) edits.push({ anchor: o.anchor, value: `{{${f.key}}}` });
+      // A list keeps one token row ({{list.field}}); its example rows are removed.
+      const reps: RepeatSpec[] = repeats.filter((g) => g.documentId === d.id).map((g) => ({
+        rowBlockIds: g.rowBlockIds,
+        dropBlockIds: g.dropBlockIds,
+        items: [fields.filter((f) => g.fieldKeys.includes(f.key)).flatMap((f) => f.occurrences.filter((o) => o.documentId === d.id).map((o) => ({ anchor: o.anchor, value: `{{${g.key}.${f.key}}}` })))],
+      }));
+      const r = renderDocx(d.bytes, d.fileName, d.ir, edits, { draftMarker: false, stripMetadata: true, repeats: reps });
       files[`templates/${d.fileName.replace(/\.docx$/i, "")}.template.docx`] = r.bytes;
       // Residual scan: example values the template still contains somewhere else.
       const texts = allPartTexts(r.bytes);
@@ -404,6 +509,7 @@ export class Session {
     const schema = {
       schemaVersion,
       fields: fields.map((f) => ({ key: f.key, label: f.label, type: f.type, group: f.group, required: f.required, ...(f.options.length ? { options: f.options } : {}) })),
+      lists: repeats.map((g) => ({ key: g.key, label: g.label, fields: g.fieldKeys })),
     };
     const mapping = {
       schemaVersion,
@@ -442,7 +548,7 @@ export class Session {
       "Summaverick Document Intelligence — template bundle (demo).\n\nEach templates/*.template.docx holds {{key}} tokens where approved fields were mapped; schema.json lists the fields and types; mapping.json records the approved anchors against the source file hashes.\nExample values were replaced only at the approved places. Automated scanning does not anonymise a template: review it before sharing.\n",
     );
     const bundle: Output = { id: `o_${randomBytes(6).toString("hex")}`, name: "template-bundle.zip", mime: "application/zip", bytes: zipSync(files, { level: 6 }) };
-    this.approved = { version: this.version, schemaVersion, fields, templateBundle: bundle, residualWarnings: residual, approvedAt: new Date().toISOString() };
+    this.approved = { version: this.version, schemaVersion, fields, repeats, templateBundle: bundle, residualWarnings: residual, approvedAt: new Date().toISOString() };
     this.outputs.clear();
     this.outputs.set(bundle.id, bundle);
     this.state = "approved";
@@ -477,6 +583,7 @@ export class Session {
       state: this.state,
       fields: this.fields,
       reviewItems: this.reviewItems,
+      repeats: this.repeats,
       approved: this.approved ? (approved as Omit<Approved, "templateBundle">) : null,
       documents: [...this.documents.values()].map((d) => ({ id: d.id, fileName: d.fileName, role: d.role, format: d.format, sample: d.sample, analysis: d.analysis })),
     };
@@ -491,6 +598,7 @@ export class Session {
     s.state = snap.state;
     s.fields = snap.fields;
     s.reviewItems = snap.reviewItems;
+    s.repeats = snap.repeats ?? [];
     for (const m of snap.documents) {
       const d = docs.get(m.id);
       if (!d) continue;
@@ -523,6 +631,7 @@ export interface SessionSnapshot {
   state: SessionState;
   fields: Field[];
   reviewItems: ReviewItem[];
+  repeats?: RepeatGroup[];
   approved: Omit<Approved, "templateBundle"> | null;
   documents: Omit<DocEntry, "bytes" | "ir">[];
 }
@@ -539,7 +648,7 @@ export function exampleFor(f: Field): string | null {
  * Every output is re-read and compared with its source; nothing is returned on failure.
  */
 export function generateDocuments(
-  approved: { fields: Field[]; schemaVersion: string; version: number },
+  approved: { fields: Field[]; schemaVersion: string; version: number; repeats?: ApprovedRepeat[] },
   documents: Pick<DocEntry, "id" | "fileName" | "role" | "format" | "bytes" | "ir">[],
   values: Record<string, unknown>,
   opts: { draftMarker: boolean },
@@ -548,10 +657,44 @@ export function generateDocuments(
   const docxIds = new Set(docs.map((d) => d.id));
   if (!docxIds.size) throw new DocError("analysis_only", "These documents are PDFs, which are analysis-only here. Download the field report in the template bundle instead.");
   // Only fields that appear in a Word document are filled (PDF-only fields belong to the report).
-  const fields = approved.fields.filter((f) => f.occurrences.some((o) => docxIds.has(o.documentId)));
+  const repeats = (approved.repeats ?? []).filter((g) => docxIds.has(g.documentId));
+  const listKeys = new Set(repeats.flatMap((g) => g.fieldKeys));
+  const fields = approved.fields.filter((f) => !listKeys.has(f.key) && f.occurrences.some((o) => docxIds.has(o.documentId)));
   const clean: Record<string, string> = {};
   const errors: string[] = [];
   let unresolvedOptional = 0;
+  // Lists: values[listKey] is an array of { fieldKey: value } (or its JSON text).
+  const listItems = new Map<string, Record<string, string>[]>();
+  for (const g of repeats) {
+    let raw = values[g.key];
+    if (typeof raw === "string") {
+      try {
+        raw = JSON.parse(raw);
+      } catch {
+        raw = [];
+      }
+    }
+    const items = (Array.isArray(raw) ? raw : []).slice(0, 200) as Record<string, unknown>[];
+    const cols = approved.fields.filter((f) => g.fieldKeys.includes(f.key));
+    const out: Record<string, string>[] = [];
+    items.forEach((item, i) => {
+      const row: Record<string, string> = {};
+      for (const f of cols) {
+        const v = item?.[f.key] === undefined || item?.[f.key] === null ? "" : String(item[f.key]).slice(0, 4000);
+        if (!v.trim()) {
+          if (f.required) errors.push(`${g.label} ${i + 1}: ${f.label} is required.`);
+          row[f.key] = "";
+          continue;
+        }
+        const formatted = formatValue(f, v, exampleFor(f));
+        if (formatted === null) errors.push(`${g.label} ${i + 1}: ${f.label} is not a valid ${f.type}.`);
+        else row[f.key] = formatted;
+      }
+      out.push(row);
+    });
+    if (!out.length) errors.push(`${g.label}: add at least one entry.`);
+    listItems.set(g.key, out);
+  }
   for (const f of fields) {
     const raw = values[f.key];
     const v = raw === undefined || raw === null ? "" : String(raw).slice(0, 4000);
@@ -572,8 +715,18 @@ export function generateDocuments(
     const edits: Edit[] = [];
     // Every approved place is rewritten, blank optional ones too: an example value is never left behind.
     for (const f of fields) for (const o of f.occurrences) if (o.documentId === d.id) edits.push({ anchor: o.anchor, value: clean[f.key] ?? "" });
-    const r = renderDocx(d.bytes, d.fileName, d.ir, edits, { draftMarker: opts.draftMarker });
-    const report = validateOutput(d.ir, r.bytes, d.fileName, r.expected, opts.draftMarker);
+    const reps: RepeatSpec[] = repeats
+      .filter((g) => g.documentId === d.id)
+      .map((g) => {
+        const cols = approved.fields.filter((f) => g.fieldKeys.includes(f.key));
+        return {
+          rowBlockIds: g.rowBlockIds,
+          dropBlockIds: g.dropBlockIds,
+          items: (listItems.get(g.key) ?? []).map((row) => cols.flatMap((f) => f.occurrences.filter((o) => o.documentId === d.id).map((o) => ({ anchor: o.anchor, value: row[f.key] ?? "" })))),
+        };
+      });
+    const r = renderDocx(d.bytes, d.fileName, d.ir, edits, { draftMarker: opts.draftMarker, repeats: reps });
+    const report = validateOutput(d.ir, r.bytes, d.fileName, r.expected, opts.draftMarker, r.sequence);
     reports[d.id] = report;
     if (!report.ok) {
       throw new DocError("validation_failed", `${d.fileName}: the generated file did not pass validation (${report.staticMismatches.length} unchanged passages differ, ${report.editMismatches.length} fields misplaced). Nothing was produced.`);
@@ -610,7 +763,10 @@ export type Op =
   | { op: "remove_occurrence"; fieldId: string; index: number }
   | { op: "split"; fieldId: string; index: number }
   | { op: "merge"; fieldId: string; intoFieldId: string }
-  | { op: "delete_field"; fieldId: string };
+  | { op: "delete_field"; fieldId: string }
+  | { op: "make_repeat"; documentId: string; blockId: string; label?: string }
+  | { op: "update_repeat"; repeatId: string; label?: string }
+  | { op: "remove_repeat"; repeatId: string };
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 

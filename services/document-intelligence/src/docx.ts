@@ -449,6 +449,38 @@ export interface RenderResult {
   bytes: Uint8Array;
   /** Per edited block: the expected final text. Used by validation. */
   expected: Map<string, string>;
+  /** With repeating rows: every passage of the output in order, computed from the IR (not the DOM). */
+  sequence?: SequenceItem[];
+}
+
+/** A table row (its paragraphs) generated once per item; dropRowBlockIds are example rows removed. */
+export interface RepeatSpec {
+  rowBlockIds: string[];
+  dropBlockIds: string[];
+  items: Edit[][];
+}
+
+export interface SequenceItem {
+  part: string;
+  text: string;
+  edited: boolean;
+  source: string; // original block id (clones share it)
+}
+
+function ancestor(el: Element, local: string): Element | null {
+  for (let n = el.parentNode as Element | null; n; n = n.parentNode as Element | null) if (n.nodeType === 1 && n.localName === local && n.namespaceURI === W_NS) return n;
+  return null;
+}
+
+/** Text of a block after its edits (same rules as the renderer). */
+function editedText(block: Block, list: Edit[]): string {
+  if (block.kind === "blank_slot") return list[0]?.value ?? block.text;
+  let t = block.text;
+  for (const e of [...list].sort((a, b) => (b.anchor as TextAnchor).start - (a.anchor as TextAnchor).start)) {
+    const a = e.anchor as TextAnchor;
+    t = t.slice(0, a.start) + e.value + t.slice(a.end);
+  }
+  return t;
 }
 
 /**
@@ -461,16 +493,70 @@ export function renderDocx(
   fileName: string,
   ir: DocumentIR,
   edits: Edit[],
-  opts: { draftMarker: boolean; stripMetadata?: boolean },
+  opts: { draftMarker: boolean; stripMetadata?: boolean; repeats?: RepeatSpec[] },
 ): RenderResult {
   const entries = openPackage(original, fileName);
   const { parts } = buildIR(entries, fileName, original, ir.documentId);
+  const repeats = opts.repeats ?? [];
+  const sequence = repeats.length ? buildSequence(ir, edits, repeats) : undefined;
+  // Repeating rows first, on the untouched DOM: clone the template row per item, edit each copy, drop example rows.
+  const inRepeat = new Set<string>();
+  for (const rep of repeats) {
+    const part = parts.find((pp) => pp.paragraphs.has(rep.rowBlockIds[0] ?? ""));
+    const first = part?.paragraphs.get(rep.rowBlockIds[0] ?? "");
+    const row = first ? ancestor(first, "tr") : null;
+    if (!part || !row) throw new DocError("anchor_invalid", "A repeating row is no longer in the document.");
+    for (const id of rep.rowBlockIds) {
+      const p = part.paragraphs.get(id);
+      if (!p || ancestor(p, "tr") !== row) throw new DocError("anchor_invalid", "A repeating row's cells changed.");
+      inRepeat.add(id);
+    }
+    const dropRows = new Set<Element>();
+    for (const id of rep.dropBlockIds) {
+      const p = part.paragraphs.get(id);
+      const r = p ? ancestor(p, "tr") : null;
+      if (!r || r === row) throw new DocError("anchor_invalid", "An example row to remove is no longer in the document.");
+      dropRows.add(r);
+      inRepeat.add(id);
+    }
+    const template = row.cloneNode(true) as Element;
+    const rowParas = rep.rowBlockIds.map((id) => part.paragraphs.get(id)!);
+    const paraIndex = (all: Element[], p: Element) => all.indexOf(p);
+    const allParas = (r: Element) => Array.from(r.getElementsByTagNameNS(W_NS, "p")) as Element[];
+    const templateOrder = allParas(row);
+    let insertAfter: Element = row;
+    rep.items.forEach((item, i) => {
+      const target = i === 0 ? row : (template.cloneNode(true) as Element);
+      if (i > 0) {
+        row.parentNode!.insertBefore(target, insertAfter.nextSibling);
+        insertAfter = target;
+      }
+      const paras = allParas(target);
+      const byBlock = new Map<string, Edit[]>();
+      for (const e of item) {
+        const id = isSlot(e.anchor) ? e.anchor.blankSlotId : e.anchor.blockId;
+        if (!rep.rowBlockIds.includes(id)) throw new DocError("anchor_invalid", "A list field points outside its row.");
+        byBlock.set(id, [...(byBlock.get(id) ?? []), e]);
+      }
+      for (const [id, list] of byBlock) {
+        const p = paras[paraIndex(templateOrder, rowParas[rep.rowBlockIds.indexOf(id)]!)]!;
+        const block = ir.blocks.find((b) => b.id === id)!;
+        if (block.kind === "blank_slot") applySlotEdit(p, list[0]!.value);
+        else for (const e of [...list].sort((a, b) => (b.anchor as TextAnchor).start - (a.anchor as TextAnchor).start)) applyTextEdit(p, (e.anchor as TextAnchor).start, (e.anchor as TextAnchor).end, e.value);
+      }
+    });
+    if (!rep.items.length) row.parentNode!.removeChild(row);
+    for (const r of dropRows) r.parentNode!.removeChild(r);
+  }
   const byBlock = new Map<string, Edit[]>();
   const expected = new Map<string, string>();
-  for (const e of edits) {
+  for (const e of [...edits, ...repeats.flatMap((r) => r.items.flat())]) {
     const problem = checkAnchor(ir, e.anchor);
     if (problem) throw new DocError("anchor_invalid", `An approved anchor no longer matches the document (${problem}).`);
+  }
+  for (const e of edits) {
     const id = isSlot(e.anchor) ? e.anchor.blankSlotId : e.anchor.blockId;
+    if (inRepeat.has(id)) throw new DocError("anchor_invalid", "A field inside a repeating row must be part of that list.");
     const list = byBlock.get(id) ?? [];
     list.push(e);
     byBlock.set(id, list);
@@ -509,7 +595,36 @@ export function renderDocx(
     else if (opts.stripMetadata && name === "docProps/core.xml") out[name] = strToU8(stripCore(strFromU8(entries[name]!)));
     else out[name] = entries[name]!;
   }
-  return { bytes: zipSync(out, { level: 6 }), expected };
+  return { bytes: zipSync(out, { level: 6 }), expected, sequence };
+}
+
+/** The output's passages in order, from the IR and the edits alone (independent of the DOM work). */
+function buildSequence(ir: DocumentIR, edits: Edit[], repeats: RepeatSpec[]): SequenceItem[] {
+  const idOf = (e: Edit) => (isSlot(e.anchor) ? e.anchor.blankSlotId : e.anchor.blockId);
+  const byBlock = new Map<string, Edit[]>();
+  for (const e of edits) byBlock.set(idOf(e), [...(byBlock.get(idOf(e)) ?? []), e]);
+  const startOf = new Map(repeats.map((r) => [r.rowBlockIds[0]!, r]));
+  const skip = new Set(repeats.flatMap((r) => [...r.rowBlockIds, ...r.dropBlockIds]));
+  const seq: SequenceItem[] = [];
+  for (const b of ir.blocks) {
+    const rep = startOf.get(b.id);
+    if (rep) {
+      for (const item of rep.items) {
+        const per = new Map<string, Edit[]>();
+        for (const e of item) per.set(idOf(e), [...(per.get(idOf(e)) ?? []), e]);
+        for (const id of rep.rowBlockIds) {
+          const blk = ir.blocks.find((x) => x.id === id)!;
+          const list = per.get(id) ?? [];
+          seq.push({ part: blk.part, text: list.length ? editedText(blk, list) : blk.text, edited: list.length > 0, source: id });
+        }
+      }
+      continue;
+    }
+    if (skip.has(b.id)) continue;
+    const list = byBlock.get(b.id) ?? [];
+    seq.push({ part: b.part, text: list.length ? editedText(b, list) : b.text, edited: list.length > 0, source: b.id });
+  }
+  return seq;
 }
 
 /** Removes author/editor names and comments from core properties (template export). */
@@ -535,9 +650,10 @@ export interface ValidationReport {
  * the original, every edited block exactly as expected, and the draft marker
  * must be first. Template tokens left in a populated output count as unresolved.
  */
-export function validateOutput(original: DocumentIR, rendered: Uint8Array, fileName: string, expected: Map<string, string>, draftMarker: boolean): ValidationReport {
+export function validateOutput(original: DocumentIR, rendered: Uint8Array, fileName: string, expected: Map<string, string>, draftMarker: boolean, sequence?: SequenceItem[]): ValidationReport {
   const out = analyseDocx(rendered, fileName, original.documentId);
   const outBlocks = out.blocks.filter((b) => !(draftMarker && b.part === "word/document.xml" && b.id === "document:p0"));
+  if (sequence) return validateSequence(out, outBlocks, sequence, draftMarker);
   // Inserting the marker shifts document.xml indices by one: realign.
   const shift = (id: string) => {
     if (!draftMarker || !id.startsWith("document:p")) return id;
@@ -561,6 +677,34 @@ export function validateOutput(original: DocumentIR, rendered: Uint8Array, fileN
     ok: staticMismatches.length === 0 && editMismatches.length === 0 && marker && (draftMarker ? unresolvedTokens === 0 : true),
     checkedBlocks: original.blocks.length,
     editedBlocks: expected.size,
+    staticMismatches,
+    editMismatches,
+    draftMarker: marker,
+    unresolvedTokens,
+  };
+}
+
+/** Repeating rows change the passage count: compare the output with the expected sequence, in order. */
+function validateSequence(out: DocumentIR, outBlocks: Block[], sequence: SequenceItem[], draftMarker: boolean): ValidationReport {
+  const norm = (t: string) => t.replace(/[_.·…\-–—]/g, "").trim();
+  const staticMismatches: { blockId: string }[] = [];
+  const editMismatches: { blockId: string }[] = [];
+  const n = Math.max(outBlocks.length, sequence.length);
+  for (let i = 0; i < n; i++) {
+    const want = sequence[i];
+    const got = outBlocks[i];
+    if (!want || !got || want.part !== got.part) {
+      (want?.edited ? editMismatches : staticMismatches).push({ blockId: want?.source ?? got?.id ?? `#${i}` });
+      continue;
+    }
+    if (want.edited ? norm(got.text) !== norm(want.text) : got.text !== want.text) (want.edited ? editMismatches : staticMismatches).push({ blockId: want.source });
+  }
+  const marker = !draftMarker || out.blocks.find((b) => b.id === "document:p0")?.text === DRAFT_TEXT;
+  const unresolvedTokens = outBlocks.reduce((k, b) => k + (b.text.match(/\{\{[a-z0-9_.]+\}\}/g)?.length ?? 0), 0);
+  return {
+    ok: staticMismatches.length === 0 && editMismatches.length === 0 && marker && (draftMarker ? unresolvedTokens === 0 : true),
+    checkedBlocks: sequence.length,
+    editedBlocks: sequence.filter((x) => x.edited).length,
     staticMismatches,
     editMismatches,
     draftMarker: marker,
