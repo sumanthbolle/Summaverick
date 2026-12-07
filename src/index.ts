@@ -19,6 +19,7 @@ import { documentIntelligence } from "./routes/document-intelligence";
 import { docintRoutes } from "./docint/api";
 import { publicRoutes as docintPublicRoutes } from "./docint/public";
 import { transformRoutes } from "./transform/api";
+import { transformDemoRoutes } from "./transform/demo";
 import { runScheduled } from "./scheduled";
 import { RETIRED_ARTICLE_SLUGS } from "./retired-articles";
 
@@ -74,6 +75,7 @@ const ROUTES: RouteDef[] = [
   ...docintRoutes(route),
   ...docintPublicRoutes(route),
   ...transformRoutes(route),
+  ...transformDemoRoutes(route),
 ];
 
 /** Match a path against a pattern, capturing :params. */

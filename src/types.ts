@@ -42,6 +42,8 @@ export interface Env {
   DOCINT_MODEL_URL?: string;
   /** Local development only: "1" returns the sign-in link to the page instead of emailing it. */
   DOCINT_DEV_LOGIN?: string;
+  /** POC demo only (never production): "1" enables no-sign-in demo mode at /transform. */
+  DOCINT_POC?: string;
   DOCINT_MODEL_ACCESS_ID?: string;
   DOCINT_MODEL_ACCESS_SECRET?: string;
   /** Local development only: loopback Ollama URL used when no AI binding is present. */

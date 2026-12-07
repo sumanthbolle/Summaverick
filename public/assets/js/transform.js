@@ -15,7 +15,7 @@ import { buildForm, el, groupName } from "./docint-form.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const API = "/api/docint";
-const app = { me: null, org: null, role: null, view: "jobs", job: null, form: null, dirty: false };
+const app = { me: null, org: null, role: null, view: "jobs", job: null, form: null, dirty: false, poc: false, demoSource: null };
 
 async function call(path, opts = {}) {
   const res = await fetch(API + path, { credentials: "same-origin", ...opts });
@@ -85,6 +85,15 @@ function signIn() {
 // ------------------------------------------------------------ workspace (firm)
 
 async function load() {
+  // POC demo (DOCINT_POC=1): no sign-in. Attach the shared demo firm and skip auth.
+  try {
+    const d = await fetch("/api/transform/demo", { method: "POST", credentials: "same-origin", headers: { origin: location.origin } });
+    if (d.ok) {
+      const body = await d.json();
+      app.poc = true;
+      app.demoSource = body.source;
+    }
+  } catch { /* demo off */ }
   try {
     app.me = await call("/me");
   } catch (e) {
@@ -223,10 +232,26 @@ const STATE_LABEL = { CREATED: "Adding sources", PROCESSING: "Reading", REVIEW: 
 const STEPS = [["Sources", ["CREATED", "PROCESSING"]], ["Review", ["REVIEW"]], ["Documents", ["TEMPLATE_SELECTION", "GENERATING"]], ["Approve", ["GENERATED"]], ["Download & close", ["APPROVED", "CLOSED_COMPLETE"]]];
 const tr = { v: null, polling: false };
 
+async function startDemo() {
+  try {
+    const v = await tcall("/applications", { method: "POST", ...jsonBody({ title: "Share transfer — Priya Raman to Northwind", useModel: false }) });
+    const id = v.application.id;
+    const file = new File([app.demoSource.text], app.demoSource.fileName, { type: "application/json" });
+    await tcall(`/applications/${id}/attachments`, { method: "POST", headers: { "x-file-name": app.demoSource.fileName }, body: file });
+    await tcall(`/applications/${id}/commit`, { method: "POST" });
+    renderApp(await tcall(`/applications/${id}/process`, { method: "POST" }));
+    show("application");
+  } catch (e) {
+    say(e.message, "error");
+  }
+}
+
 async function openApps() {
   show("applications");
   history.replaceState(null, "", `#org=${app.org}`);
   const { applications } = await tcall("/applications");
+  const head = $("[data-apps-head]");
+  if (head) head.replaceChildren(app.poc && app.demoSource ? el("button", { type: "button", class: "btn btn-primary", text: "Start demo application", onclick: startDemo }) : null);
   $("[data-apps]").replaceChildren(
     ...(applications.length
       ? applications.map((a) =>
@@ -530,6 +555,12 @@ function init() {
       say(err.message, "error");
     }
   };
+  if (app.poc) {
+    const so = $("[data-signout]");
+    if (so) so.hidden = true;
+    const ue = $("[data-user-email]");
+    if (ue) ue.textContent = "POC demo";
+  }
   $("[data-signout]").onclick = async () => {
     await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
     location.href = "/transform";

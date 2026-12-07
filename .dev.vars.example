@@ -38,3 +38,6 @@ DOCINT_OLLAMA_URL="http://127.0.0.1:11434"
 
 # Local development only: sign in without email (the page follows the link directly). Never set in production.
 DOCINT_DEV_LOGIN="1"
+
+# POC demo only (never production): no-sign-in demo mode at /transform.
+DOCINT_POC="1"
