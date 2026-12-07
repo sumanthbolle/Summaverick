@@ -14,6 +14,7 @@
  */
 import { createHash } from "node:crypto";
 import { DocError, type Block, type DocumentIR } from "./docx.ts";
+import { runOcr, type OcrPage } from "./ocr.ts";
 
 export const PDF_LIMITS = { maxFileBytes: 10 * 1024 * 1024, maxPages: 25, maxBlocks: 4000 };
 
@@ -41,16 +42,20 @@ async function loadText(bytes: Uint8Array) {
 }
 
 /** Lines of text per page with span geometry. */
-async function readLines(bytes: Uint8Array): Promise<{ blocks: Block[]; emptyPages: number }> {
+async function readLines(bytes: Uint8Array): Promise<{ blocks: Block[]; emptyPages: number; emptyList: number[] }> {
   const doc = await loadText(bytes);
   if (doc.numPages > PDF_LIMITS.maxPages) throw new DocError("too_many_pages", `PDFs are limited to ${PDF_LIMITS.maxPages} pages.`);
   const blocks: Block[] = [];
   let emptyPages = 0;
+  const emptyList: number[] = [];
   for (let n = 1; n <= doc.numPages; n++) {
     const page = await doc.getPage(n);
     const content = await page.getTextContent();
     const items = (content.items as TextItem[]).filter((i) => typeof i.str === "string" && i.str.length > 0);
-    if (!items.some((i) => i.str.trim())) emptyPages++;
+    if (!items.some((i) => i.str.trim())) {
+      emptyPages++;
+      emptyList.push(n);
+    }
     const lines: { y: number; items: TextItem[] }[] = [];
     for (const it of items) {
       const y = it.transform[5] ?? 0;
@@ -81,7 +86,19 @@ async function readLines(bytes: Uint8Array): Promise<{ blocks: Block[]; emptyPag
     page.cleanup();
   }
   await doc.cleanup?.();
-  return { blocks, emptyPages };
+  return { blocks, emptyPages, emptyList };
+}
+
+/** OCR lines become passages of their page (part page-N), marked as OCR with the engine's confidence. */
+export function ocrBlocks(pages: OcrPage[], engine: string): Block[] {
+  const out: Block[] = [];
+  for (const p of pages) {
+    p.lines.forEach((l, i) => {
+      if (!l.text.trim()) return;
+      out.push({ id: `page${p.page}:o${i}`, kind: "paragraph", part: `page-${p.page}`, text: l.text, ocr: { confidence: Math.round(l.confidence * 100) / 100, engine } });
+    });
+  }
+  return out;
 }
 
 export async function analysePdf(bytes: Uint8Array, fileName: string, documentId: string): Promise<DocumentIR> {
@@ -92,32 +109,46 @@ export async function analysePdf(bytes: Uint8Array, fileName: string, documentId
     throw new DocError("pdf_active_content", "PDFs with scripts, launch actions or embedded files are not accepted.");
   }
   if (/\/Encrypt\b/.test(head)) throw new DocError("encrypted", "Encrypted PDFs are not accepted.");
-  const { blocks, emptyPages } = await readLines(bytes);
+  const { blocks, emptyPages, emptyList } = await readLines(bytes);
   const warnings: string[] = [];
+  // Raster pages only: OCR runs on the pages without a text layer, never on pages that have one.
+  let ocrPages = 0;
+  if (emptyList.length) {
+    const ocr = await runOcr(bytes, "pdf", emptyList).catch(() => null);
+    if (ocr) {
+      const added = ocrBlocks(ocr.pages, ocr.engine);
+      blocks.push(...added);
+      ocrPages = ocr.pages.length;
+      warnings.push(`${ocrPages} scanned page${ocrPages === 1 ? "" : "s"} read by OCR (${ocr.engine}, ${ocr.ms} ms). Check names and numbers: OCR can misread characters. Scanned pages are analysis-only.`);
+    }
+  }
   // Fillable form fields become blank slots named after the field.
-  const { PDFDocument, PDFTextField } = await import("pdf-lib");
+  const { PDFDocument, PDFTextField, PDFCheckBox } = await import("pdf-lib");
   try {
     const pdf = await PDFDocument.load(bytes, { updateMetadata: false });
     let k = 0;
     for (const f of pdf.getForm().getFields()) {
-      if (!(f instanceof PDFTextField)) continue;
+      const isText = f instanceof PDFTextField;
+      const isBox = f instanceof PDFCheckBox;
+      if (!isText && !isBox) continue;
       const name = f.getName();
       const label = name.replace(/[._]+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").trim().slice(0, 80) || `Field ${k + 1}`;
-      blocks.push({ id: `form:f${k++}`, kind: "blank_slot", part: "form", text: f.getText() ?? "", label, pdfField: name });
+      const text = isText ? ((f as unknown as { getText(): string | undefined }).getText() ?? "") : (f as unknown as { isChecked(): boolean }).isChecked() ? "Yes" : "";
+      blocks.push({ id: `form:f${k++}`, kind: "blank_slot", part: "form", text, label, pdfField: name, pdfFieldKind: isText ? "text" : "checkbox" });
     }
     if (k) warnings.push(`${k} fillable form field${k === 1 ? "" : "s"} found; they are filled directly.`);
   } catch {
     /* not a form, or a form pdf-lib cannot read: the text analysis stands */
   }
   if (blocks.length > PDF_LIMITS.maxBlocks) throw new DocError("too_many_blocks", "The PDF is too long.");
-  if (emptyPages) warnings.push(`${emptyPages} page${emptyPages === 1 ? " has" : "s have"} no text layer (scanned?). Those pages were not analysed: scanned PDFs need OCR, which is not supported.`);
+  if (emptyPages && !ocrPages) warnings.push(`${emptyPages} page${emptyPages === 1 ? " has" : "s have"} no text layer (scanned?). Those pages were not analysed: scanned PDFs need OCR, which is not supported.`);
   warnings.push("PDF values are written into form fields and over placeholders (xx, ____, [Name]). Printed example text is never painted over; such places are listed in the field report.");
   return {
     documentId,
     fileName,
     sha256: createHash("sha256").update(bytes).digest("hex"),
     blocks,
-    generationBlockers: [],
+    generationBlockers: ocrPages ? [`${ocrPages} page${ocrPages === 1 ? " was" : "s were"} read by OCR; scanned pages are analysis-only.`] : [],
     warnings,
     parts: [...new Set(blocks.map((b) => b.part))],
   };
@@ -145,7 +176,7 @@ export function pdfAnchorFillable(ir: DocumentIR, blockId: string, expectedText:
  * in its place, or when a written value cannot be found on its page afterwards.
  */
 export async function fillPdf(original: Uint8Array, ir: DocumentIR, edits: PdfEdit[], opts: { draftMarker: boolean }): Promise<Uint8Array> {
-  const { PDFDocument, StandardFonts, rgb, PDFTextField } = await import("pdf-lib");
+  const { PDFDocument, StandardFonts, rgb, PDFTextField, PDFCheckBox } = await import("pdf-lib");
   const pdf = await PDFDocument.load(original, { updateMetadata: false });
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const pages = pdf.getPages();
@@ -165,6 +196,12 @@ export async function fillPdf(original: Uint8Array, ir: DocumentIR, edits: PdfEd
     if (!encodable(value)) throw new DocError("pdf_charset", `"${value.slice(0, 30)}" uses characters the PDF filler cannot write. Use the Word version of this document.`);
     if (b.pdfField) {
       const f = form.getField(b.pdfField);
+      if (b.pdfFieldKind === "checkbox") {
+        if (!(f instanceof PDFCheckBox)) throw new DocError("anchor_invalid", "A PDF form field changed type.");
+        if (/^(yes|true|1|x|✓)$/i.test(value.trim())) f.check();
+        else f.uncheck();
+        continue;
+      }
       if (!(f instanceof PDFTextField)) throw new DocError("anchor_invalid", "A PDF form field changed type.");
       f.setText(value);
       continue;
@@ -201,7 +238,8 @@ export async function fillPdf(original: Uint8Array, ir: DocumentIR, edits: PdfEd
     page.drawRectangle({ x: x0 - 0.5, y: b.pdf.y - size * 0.25, width: x1 - x0 + 1, height: size * 1.15, color: rgb(1, 1, 1) });
     page.drawText(value, { x: x0, y: b.pdf.y, size: fs, font, color: rgb(0, 0, 0) });
   }
-  if (form.getFields().length) form.flatten();
+  // Keep the form fillable; regenerate each field's visible appearance so viewers show the values.
+  if (form.getFields().length) form.updateFieldAppearances(font);
   if (opts.draftMarker) {
     const p0 = pages[0]!;
     for (const pg of pages) pg.drawText("DEMO / DRAFT - FOR REVIEW", { x: 36, y: 14, size: 9, font, color: rgb(0.75, 0.1, 0.1) });
@@ -209,16 +247,50 @@ export async function fillPdf(original: Uint8Array, ir: DocumentIR, edits: PdfEd
   }
   pdf.setProducer("Summaverick Document Intelligence");
   const out = await pdf.save({ useObjectStreams: true });
-  // Read back: every written value must be on its page.
+  // Read back. Form fields: reopen and compare values. Flat pages: every written value must be on its page.
+  const reopened = (await PDFDocument.load(out)).getForm();
+  for (const e of edits) {
+    const b = ir.blocks.find((x) => x.id === e.blockId)!;
+    if (!b.pdfField) continue;
+    const f = reopened.getField(b.pdfField);
+    const ok = b.pdfFieldKind === "checkbox" ? (f as unknown as { isChecked(): boolean }).isChecked() === /^(yes|true|1|x|✓)$/i.test(e.value.trim()) : (f as unknown as { getText(): string | undefined }).getText() === e.value.replace(/[\r\n]+/g, " ");
+    if (!ok) throw new DocError("validation_failed", `The PDF form field "${b.pdfField}" did not keep its value. Nothing was produced.`);
+  }
   const { blocks } = await readLines(out);
   const squash = (t: string) => t.replace(/\s+/g, "");
   for (const e of edits) {
     const b = ir.blocks.find((x) => x.id === e.blockId)!;
     const v = squash(e.value);
-    if (!v) continue;
+    if (!v || b.pdfField) continue;
     const n = b.pdf?.page;
     const hay = squash(blocks.filter((x) => !n || x.pdf?.page === n).map((x) => x.text).join(""));
     if (!hay.includes(v)) throw new DocError("validation_failed", `A filled PDF value could not be read back${n ? ` on page ${n}` : ""}. Nothing was produced.`);
   }
   return out;
+}
+
+export function isImage(bytes: Uint8Array): "jpg" | "png" | null {
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "jpg";
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return "png";
+  return null;
+}
+
+/** A photographed or scanned image: OCR only, analysis only. */
+export async function analyseImage(bytes: Uint8Array, fileName: string, documentId: string): Promise<DocumentIR> {
+  const kind = isImage(bytes);
+  if (!kind) throw new DocError("not_image", "This file is not a JPEG or PNG image.");
+  if (bytes.length > PDF_LIMITS.maxFileBytes) throw new DocError("too_large", "The file is larger than 10 MiB.");
+  if (!new RegExp(`\\.(${kind === "jpg" ? "jpe?g" : "png"})$`, "i").test(fileName)) throw new DocError("bad_extension", "The file's name does not match its contents.");
+  const ocr = await runOcr(bytes, kind).catch(() => null);
+  if (!ocr) throw new DocError("ocr_unavailable", "Images need OCR, which is not available on this server.");
+  const blocks = ocrBlocks(ocr.pages, ocr.engine);
+  return {
+    documentId,
+    fileName,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+    blocks,
+    generationBlockers: ["Images are analysis-only."],
+    warnings: [`Read by OCR (${ocr.engine}, ${ocr.ms} ms). Check names and numbers: OCR can misread characters.`],
+    parts: [...new Set(blocks.map((b) => b.part))],
+  };
 }

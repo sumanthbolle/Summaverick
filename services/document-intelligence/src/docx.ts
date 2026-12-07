@@ -44,8 +44,16 @@ export interface Block {
   heading?: boolean;
   /** PDF lines: page (1-based), baseline y, font size, and x/width per text span (character offsets). */
   pdf?: { page: number; y: number; size: number; spans: { start: number; end: number; x: number; w: number }[] };
-  /** PDF form (AcroForm) text field name, for blank slots that are real form fields. */
+  /** PDF form (AcroForm) field name, for blank slots that are real form fields. */
   pdfField?: string;
+  /** PDF form field kind (text field or checkbox). */
+  pdfFieldKind?: "text" | "checkbox";
+  /** Word content controls in this passage. */
+  sdts?: SdtSpan[];
+  /** The passage holds hidden (vanished) text: shown here, invisible in Word. */
+  hidden?: boolean;
+  /** Read by OCR from a raster page: engine confidence 0..1 (check spelling). */
+  ocr?: { confidence: number; engine: string };
 }
 
 export interface DocumentIR {
@@ -66,6 +74,30 @@ interface Segment {
   text: string;
   start: number;
   end: number;
+  /** The content control (w:sdt) holding this text, if any. */
+  sdt?: Element;
+  hidden?: boolean;
+}
+
+/** A Word content control inside a passage: its tag/title and where its text sits. */
+export interface SdtSpan {
+  tag: string;
+  alias: string;
+  start: number;
+  end: number;
+  /** The text is Word's placeholder prompt ("Click or tap…", "Enter company name"), not a value. */
+  prompt: boolean;
+}
+
+const SDT_PROMPT = /^(click or tap|click here|enter |type |select |choose |insert |add )/i;
+
+function sdtProps(sdt: Element): { tag: string; alias: string; showingPlaceholder: boolean } {
+  const pr = firstChild(sdt, "sdtPr");
+  const val = (local: string) => {
+    const e = pr ? firstChild(pr, local) : null;
+    return e?.getAttributeNS(W_NS, "val") || e?.getAttribute("w:val") || "";
+  };
+  return { tag: val("tag"), alias: val("alias"), showingPlaceholder: !!(pr && firstChild(pr, "showingPlcHdr")) };
 }
 
 interface ParsedPart {
@@ -173,30 +205,61 @@ function firstChild(el: Element, local: string): Element | null {
 function segmentsOf(p: Element): Segment[] {
   const segs: Segment[] = [];
   let pos = 0;
-  const walk = (node: Element, run: Element | null) => {
+  const isHidden = (run: Element | null) => {
+    const pr = run ? firstChild(run, "rPr") : null;
+    const v = pr ? firstChild(pr, "vanish") : null;
+    return !!v && !["0", "false"].includes(v.getAttributeNS(W_NS, "val") || v.getAttribute("w:val") || "");
+  };
+  const walk = (node: Element, run: Element | null, sdt?: Element) => {
     for (let n = node.firstChild; n; n = n.nextSibling) {
       if (n.nodeType !== 1) continue;
       const el = n as Element;
       if (el.namespaceURI !== W_NS) continue;
       const name = el.localName;
-      if (name === "r") walk(el, el);
-      else if (name === "hyperlink" || name === "smartTag" || name === "fldSimple" || name === "customXml" || name === "sdtContent") walk(el, run);
+      if (name === "r") walk(el, el, sdt);
+      else if (name === "hyperlink" || name === "smartTag" || name === "fldSimple" || name === "customXml" || name === "sdtContent") walk(el, run, sdt);
       else if (name === "sdt") {
         const content = firstChild(el, "sdtContent");
-        if (content) walk(content, run);
+        if (content) walk(content, run, el);
       } else if (name === "t" && run) {
         const text = el.textContent ?? "";
-        segs.push({ el, run, text, start: pos, end: pos + text.length });
+        segs.push({ el, run, text, start: pos, end: pos + text.length, sdt, hidden: isHidden(run) });
         pos += text.length;
       } else if ((name === "tab" || name === "br" || name === "cr") && run) {
         const text = name === "tab" ? "\t" : "\n";
-        segs.push({ el: null, run, text, start: pos, end: pos + 1 });
+        segs.push({ el: null, run, text, start: pos, end: pos + 1, sdt, hidden: isHidden(run) });
         pos += 1;
       }
     }
   };
-  walk(p, null);
+  // A paragraph inside a block-level content control belongs to that control.
+  let outer: Element | undefined;
+  for (let a = p.parentNode as Element | null; a; a = a.parentNode as Element | null) {
+    if (a.nodeType === 1 && a.localName === "sdtContent" && a.namespaceURI === W_NS) {
+      outer = a.parentNode as Element;
+      break;
+    }
+    if (a.nodeType === 1 && (a.localName === "body" || a.localName === "tc")) break;
+  }
+  walk(p, null, outer);
   return segs;
+}
+
+/** Content controls in a passage, with their text spans. */
+function sdtSpans(segs: Segment[]): SdtSpan[] {
+  const out: SdtSpan[] = [];
+  for (const sg of segs) {
+    if (!sg.sdt) continue;
+    const last = out[out.length - 1] as (SdtSpan & { el?: Element }) | undefined;
+    if (last && last.el === sg.sdt) {
+      last.end = sg.end;
+      continue;
+    }
+    const pr = sdtProps(sg.sdt);
+    out.push({ tag: pr.tag, alias: pr.alias, start: sg.start, end: sg.end, prompt: pr.showingPlaceholder, el: sg.sdt } as SdtSpan & { el: Element });
+  }
+  const text = segs.map((x) => x.text).join("");
+  return out.map(({ el: _el, ...x }: SdtSpan & { el?: Element }) => ({ ...x, prompt: x.prompt || SDT_PROMPT.test(text.slice(x.start, x.end).trim()) || !text.slice(x.start, x.end).trim() }));
 }
 
 function paragraphText(p: Element): string {
@@ -286,7 +349,12 @@ export function buildIR(entries: Record<string, Uint8Array>, fileName: string, b
     walkPart(root!, (p, cell) => {
       const id = `${short}:p${n++}`;
       part.paragraphs.set(id, p);
-      const text = paragraphText(p);
+      const segs = segmentsOf(p);
+      const text = segs.map((x) => x.text).join("");
+      const sdts = sdtSpans(segs);
+      const hiddenText = segs.filter((x) => x.hidden).map((x) => x.text).join("").trim();
+      if (hiddenText) blockers.push(`Hidden text is present (“${hiddenText.slice(0, 60)}”). Hidden text can carry earlier clients' details: remove or reveal it in Word, then upload again.`);
+      const extra = { ...(sdts.length ? { sdts } : {}), ...(hiddenText ? { hidden: true } : {}) };
       const style = styleOf(p);
       const heading = !!style && /^(Heading|Title)/i.test(style);
       if (cell) {
@@ -307,13 +375,13 @@ export function buildIR(entries: Record<string, Uint8Array>, fileName: string, b
           if (/signature|signed|sign here|initials/i.test(`${header} ${left}`)) {
             if (!warnings.includes(SIGNATURE_NOTE)) warnings.push(SIGNATURE_NOTE);
           } else if (label && onlyParagraph) {
-            blocks.push({ id, kind: "blank_slot", part: part.path, text, table: { t: cell.t, r: cell.r, c: cell.c }, label: label.slice(0, 80), style });
+            blocks.push({ id, kind: "blank_slot", part: part.path, text, table: { t: cell.t, r: cell.r, c: cell.c }, label: label.slice(0, 80), style, ...extra });
             return;
           }
         }
-        blocks.push({ id, kind: "cell", part: part.path, text, table: { t: cell.t, r: cell.r, c: cell.c }, style, heading });
+        blocks.push({ id, kind: "cell", part: part.path, text, table: { t: cell.t, r: cell.r, c: cell.c }, style, heading, ...extra });
       } else {
-        blocks.push({ id, kind: "paragraph", part: part.path, text, style, heading });
+        blocks.push({ id, kind: "paragraph", part: part.path, text, style, heading, ...extra });
       }
     });
   }

@@ -20,10 +20,10 @@ import {
   type ValidationReport,
   toContentControls,
 } from "./docx.ts";
-import { discover, FIELD_TYPES, safeKey, type FieldType, type Occurrence, type ReviewItem } from "./discovery.ts";
+import { discover, keyValueSuggestions, nativeSuggestions, FIELD_TYPES, safeKey, type DiscoveryMode, type FieldType, type Occurrence, type ReviewItem } from "./discovery.ts";
 import type { ModelConfig } from "./model.ts";
 import { compareDocuments } from "./compare.ts";
-import { analysePdf, fillPdf, isPdf, pdfAnchorFillable, type PdfEdit } from "./pdf.ts";
+import { analyseImage, isImage, analysePdf, fillPdf, isPdf, pdfAnchorFillable, type PdfEdit } from "./pdf.ts";
 
 export const SESSION_LIMITS = { maxFiles: 5, idleMs: 30 * 60 * 1000, maxAgeMs: 2 * 60 * 60 * 1000 };
 
@@ -37,7 +37,7 @@ export interface Field {
   group: string;
   required: boolean;
   status: FieldStatus;
-  provenance: "model" | "pattern" | "manual" | "comparison";
+  provenance: "model" | "pattern" | "manual" | "comparison" | "native";
   note: string | null;
   options: string[];
   occurrences: Occurrence[];
@@ -59,12 +59,30 @@ export interface RepeatGroup {
   fieldIds: string[];
 }
 
+/**
+ * template: a document to fill. example: a completed copy of the same template, used only to learn
+ * what changes. supporting: evidence about this transaction; checked for conflicting values, never filled.
+ */
+export type DocRole = "template" | "example" | "supporting";
+
+/** A value in supporting evidence that disagrees with a template field's example. */
+export interface Conflict {
+  id: string;
+  fieldId: string;
+  label: string;
+  templateValue: string;
+  supportingValue: string;
+  documentId: string;
+  blockId: string;
+  resolution: null | "template" | "supporting" | "dismissed";
+}
+
 export interface DocEntry {
   id: string;
   fileName: string;
-  role: "template" | "supporting";
+  role: DocRole;
   /** docx: full flow. pdf: analysis only (fields, schema, field report; no generation). */
-  format: "docx" | "pdf";
+  format: "docx" | "pdf" | "image";
   sample: boolean;
   bytes: Uint8Array;
   ir: DocumentIR;
@@ -121,6 +139,9 @@ export class Session {
   fields: Field[] = [];
   reviewItems: ReviewItem[] = [];
   repeats: RepeatGroup[] = [];
+  conflicts: Conflict[] = [];
+  /** Discovery configuration for analyse(): see discovery.ts. */
+  mode: DiscoveryMode = "hybrid";
   version = 0;
   state: SessionState = "empty";
   jobs = new Map<string, Job>();
@@ -144,13 +165,13 @@ export class Session {
     if (this.state === "approved" || this.state === "generated") this.state = "review";
   }
 
-  async addDocument(fileName: string, bytes: Uint8Array, role: "template" | "supporting", sample = false): Promise<DocEntry> {
+  async addDocument(fileName: string, bytes: Uint8Array, role: DocRole, sample = false): Promise<DocEntry> {
     if (this.documents.size >= SESSION_LIMITS.maxFiles) throw new DocError("too_many_files", `At most ${SESSION_LIMITS.maxFiles} files per session.`);
     const id = `d${this.documents.size + 1}_${randomBytes(4).toString("hex")}`;
     const safeName = fileName.replace(/[^\w .()-]/g, "_").slice(0, 120) || "document.docx";
     // The format comes from the bytes, not the name; each reader validates its container and throws DocError.
-    const format = isPdf(bytes) ? "pdf" : "docx";
-    const ir = format === "pdf" ? await analysePdf(bytes, safeName, id) : analyseDocx(bytes, safeName, id);
+    const format = isPdf(bytes) ? "pdf" : isImage(bytes) ? "image" : "docx";
+    const ir = format === "pdf" ? await analysePdf(bytes, safeName, id) : format === "image" ? await analyseImage(bytes, safeName, id) : analyseDocx(bytes, safeName, id);
     if (this.deleted) throw new DocError("not_found", "This session has ended.");
     const entry: DocEntry = { id, fileName: safeName, role, format, sample, bytes, ir, analysis: { status: "pending" } };
     this.documents.set(id, entry);
@@ -182,10 +203,10 @@ export class Session {
       d.analysis = { status: "running" };
       const t0 = Date.now();
       try {
-        const r = await discover(d.ir, cfg, (stage, detail) => {
+        const r = await discover(d.ir, this.mode === "deterministic" ? null : cfg, (stage, detail) => {
           job.stage = stage;
           job.detail = `${d.fileName}: ${detail}`;
-        }, job.controller.signal);
+        }, job.controller.signal, this.mode);
         if (this.deleted) return;
         job.timings[`model_${d.id}`] = r.stats.modelMs;
         job.timings[`total_${d.id}`] = Date.now() - t0;
@@ -209,7 +230,7 @@ export class Session {
           });
         }
         // Learn from completed examples of the same document (Word, no AI): spans that differ are fields.
-        const examples = [...this.documents.values()].filter((x) => x.role === "supporting" && x.format === d.format);
+        const examples = [...this.documents.values()].filter((x) => x.role === "example" && x.format === d.format);
         let compared = 0;
         if (examples.length) {
           const cmp = compareDocuments(d.ir, examples.map((x) => x.ir));
@@ -232,6 +253,7 @@ export class Session {
         if ((e as Error).name === "AbortError") return;
       }
     }
+    this.crossDocumentReview();
     this.version++;
     job.done = true;
     job.finishedAt = Date.now();
@@ -369,15 +391,22 @@ export class Session {
           // "supporting" = a completed example used only for comparison; it is never filled.
           const d = this.documents.get(op.documentId);
           if (!d) throw new DocError("not_found", "No such document.");
-          if (op.role !== "template" && op.role !== "supporting") throw new DocError("bad_role", "Unknown role.");
-          if (op.role === "supporting" && ![...this.documents.values()].some((x) => x.id !== d.id && x.role === "template")) throw new DocError("bad_role", "Keep at least one document as the template source.");
+          if (!["template", "example", "supporting"].includes(op.role)) throw new DocError("bad_role", "Unknown role.");
+          if (op.role !== "template" && ![...this.documents.values()].some((x) => x.id !== d.id && x.role === "template")) throw new DocError("bad_role", "Keep at least one document as the template source.");
           d.role = op.role;
-          if (d.role === "supporting") {
+          if (d.role !== "template") {
             for (const f of this.fields) f.occurrences = f.occurrences.filter((o) => o.documentId !== d.id);
             this.fields = this.fields.filter((f) => f.occurrences.length);
             this.reviewItems = this.reviewItems.filter((r) => r.documentId !== d.id);
           }
-          d.analysis = d.role === "supporting" ? { status: "done", documentType: "Completed example" } : { status: "pending" };
+          d.analysis = d.role === "example" ? { status: "done", documentType: "Completed example" } : d.role === "supporting" ? { status: "done", documentType: "Supporting evidence" } : { status: "pending" };
+          break;
+        }
+        case "resolve_conflict": {
+          const c = this.conflicts.find((x) => x.id === op.conflictId);
+          if (!c) throw new DocError("not_found", "No such conflict.");
+          if (!["template", "supporting", "dismissed"].includes(op.choice)) throw new DocError("bad_choice", "Unknown choice.");
+          c.resolution = op.choice;
           break;
         }
         case "make_repeat": {
@@ -468,8 +497,62 @@ export class Session {
   }
 
   /** Readiness problems that block approval (shown verbatim in the UI). */
+  /**
+   * After analysis: (1) values in supporting evidence that disagree with a field's example become
+   * conflicts that must be resolved; (2) fields in different template documents with the same
+   * example value are offered for merging (never merged automatically: the same name can play two roles).
+   */
+  private crossDocumentReview() {
+    const norm = (v: string) => v.toLowerCase().replace(/[\s,]/g, "").replace(/\.00$/, "");
+    // Singular stems, so "Shares" and "Share quantity" compare.
+    const words = (s: string) => new Set(s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !["the", "and", "for", "date", "name", "value", "number"].includes(w)).map((w) => w.replace(/(ies)$/, "y").replace(/s$/, "")));
+    const example = (f: Field) => f.occurrences.map((o) => (isSlot(o.anchor) ? "" : o.anchor.expectedText.trim())).find(Boolean) ?? "";
+    this.conflicts = this.conflicts.filter((c) => c.resolution !== null);
+    for (const sup of [...this.documents.values()].filter((d) => d.role === "supporting")) {
+      const pairs = [...nativeSuggestions(sup.ir), ...keyValueSuggestions(sup.ir, [])];
+      for (const f of this.fields) {
+        const ex = example(f);
+        if (!ex) continue;
+        if (pairs.some((p) => norm(p.observedValues[0] ?? "") === norm(ex))) continue; // agrees
+        // Same thing named: every word of one label is in the other, apart from generic qualifiers
+        // ("Ordinary shares" ~ "Shares"; "Transferor type" is not "Transferor").
+        const generic = new Set(["ordinary", "total", "proposed", "subject", "amount", "of", "quantity", "count", "transferred", "issued"]);
+        const fw = words(f.label);
+        const same = (pl: string) => {
+          const pw = words(pl);
+          const extraF = [...fw].filter((w) => !pw.has(w) && !generic.has(w));
+          const extraP = [...pw].filter((w) => !fw.has(w) && !generic.has(w));
+          return pw.size > 0 && extraF.length === 0 && extraP.length === 0;
+        };
+        const match = pairs.find((p) => same(p.label) && p.type === f.type);
+        if (!match) continue;
+        const v = match.observedValues[0] ?? "";
+        if (!v || norm(v) === norm(ex)) continue;
+        const anchor = match.occurrences[0]!.anchor;
+        if (this.conflicts.some((c) => c.fieldId === f.id && c.documentId === sup.id)) continue;
+        this.conflicts.push({ id: `c_${randomBytes(4).toString("hex")}`, fieldId: f.id, label: f.label, templateValue: ex, supportingValue: v, documentId: sup.id, blockId: isSlot(anchor) ? anchor.blankSlotId : anchor.blockId, resolution: null });
+      }
+    }
+    const templates = [...this.documents.values()].filter((d) => d.role === "template");
+    if (templates.length > 1) {
+      for (const a of this.fields) {
+        for (const b of this.fields) {
+          if (a.id >= b.id) continue;
+          const da = new Set(a.occurrences.map((o) => o.documentId));
+          if (b.occurrences.every((o) => da.has(o.documentId))) continue;
+          const ea = example(a);
+          if (!ea || norm(ea) !== norm(example(b))) continue;
+          const o = b.occurrences[0]!;
+          this.reviewItems.push({ documentId: o.documentId, blockId: isSlot(o.anchor) ? o.anchor.blankSlotId : o.anchor.blockId, kind: "possible_merge", reason: `"${ea.slice(0, 40)}" is "${a.label}" in one document and "${b.label}" in another. Merge them only if they are the same role.`, fieldKey: b.key, mergeIntoKey: a.key });
+        }
+      }
+    }
+  }
+
   approvalProblems(): string[] {
     const problems: string[] = [];
+    const open = this.conflicts.filter((c) => c.resolution === null);
+    if (open.length) problems.push(`${open.length} conflicting value${open.length === 1 ? "" : "s"} between documents must be resolved (for example ${open[0]!.label}: ${open[0]!.templateValue} vs ${open[0]!.supportingValue}).`);
     const templates = [...this.documents.values()].filter((d) => d.role === "template");
     if (!templates.length) problems.push("Add at least one template source document.");
     for (const d of templates) {
@@ -624,6 +707,7 @@ export class Session {
       fields: this.fields,
       reviewItems: this.reviewItems,
       repeats: this.repeats,
+      conflicts: this.conflicts,
       approved: this.approved ? (approved as Omit<Approved, "templateBundle">) : null,
       documents: [...this.documents.values()].map((d) => ({ id: d.id, fileName: d.fileName, role: d.role, format: d.format, sample: d.sample, analysis: d.analysis })),
     };
@@ -639,6 +723,7 @@ export class Session {
     s.fields = snap.fields;
     s.reviewItems = snap.reviewItems;
     s.repeats = snap.repeats ?? [];
+    s.conflicts = snap.conflicts ?? [];
     for (const m of snap.documents) {
       const d = docs.get(m.id);
       if (!d) continue;
@@ -672,6 +757,7 @@ export interface SessionSnapshot {
   fields: Field[];
   reviewItems: ReviewItem[];
   repeats?: RepeatGroup[];
+  conflicts?: Conflict[];
   approved: Omit<Approved, "templateBundle"> | null;
   documents: Omit<DocEntry, "bytes" | "ir">[];
 }
@@ -830,7 +916,8 @@ export type Op =
   | { op: "merge"; fieldId: string; intoFieldId: string }
   | { op: "delete_field"; fieldId: string }
   | { op: "make_repeat"; documentId: string; blockId: string; label?: string }
-  | { op: "set_role"; documentId: string; role: "template" | "supporting" }
+  | { op: "set_role"; documentId: string; role: DocRole }
+  | { op: "resolve_conflict"; conflictId: string; choice: "template" | "supporting" | "dismissed" }
   | { op: "update_repeat"; repeatId: string; label?: string }
   | { op: "remove_repeat"; repeatId: string };
 
@@ -865,9 +952,10 @@ export function formatValue(f: { type: FieldType; options: string[] }, v: string
       return example && /\d,\d{3}/.test(example) ? Number(digits).toLocaleString("en-US") : digits;
     }
     case "decimal": {
-      const n = value.replace(/[,\s]/g, "");
+      // Percentages keep their sign; "55" for an example of "60%" becomes "55%".
+      const n = value.replace(/[,\s%]/g, "");
       if (!/^-?\d+(\.\d+)?$/.test(n)) return null;
-      return value;
+      return example && /%$/.test(example.trim()) && !/%$/.test(value) ? `${value}%` : value;
     }
     case "currency":
       return /\d/.test(value) ? value : null;

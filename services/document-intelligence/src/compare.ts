@@ -144,7 +144,9 @@ export function compareDocuments(base: DocumentIR, examples: DocumentIR[]): Comp
       const b = B[j]!;
       if (a.text === b.text) continue;
       changed.add(a.id);
-      for (const d of diffSpans(a.text, b.text)) {
+      // A table cell holds one value: when it differs, the whole cell is the field.
+      const spans = a.table ? [{ start: a.text.length - a.text.trimStart().length, end: a.text.trimEnd().length, text: a.text.trim(), other: b.text.trim() }] : diffSpans(a.text, b.text);
+      for (const d of spans) {
         const k = `${a.id}:${d.start}:${d.end}`;
         const e = found.get(k) ?? { block: a, d, others: new Set<string>() };
         e.others.add(d.other);

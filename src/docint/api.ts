@@ -286,7 +286,8 @@ export function docintRoutes(route: RouteMaker): RouteDef[] {
         const bytes = new Uint8Array(await req.arrayBuffer());
         if (bytes.length > LIMITS.maxFileBytes) return error(413, "too_large", "The file is larger than 10 MiB.");
         const name = decodeURIComponent(req.headers.get("x-file-name") ?? "document.docx");
-        const role = ctx.url.searchParams.get("role") === "supporting" ? "supporting" : "template";
+        const r = ctx.url.searchParams.get("role");
+        const role = r === "supporting" || r === "example" ? r : "template";
         const { row, session, state } = await loadDraft(ctx.env, m.org, ctx.params.id ?? "");
         const d = await session.addDocument(name, bytes, role);
         await putDraftDocument(ctx.env, m.org, row.id, d.id, bytes, d.ir);

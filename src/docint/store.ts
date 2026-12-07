@@ -192,8 +192,8 @@ export interface TemplateSchema {
 export interface TemplateDocMeta {
   id: string;
   fileName: string;
-  format: "docx" | "pdf";
-  role: "template" | "supporting";
+  format: "docx" | "pdf" | "image";
+  role: "template" | "example" | "supporting";
   sha256: string;
 }
 

@@ -78,9 +78,21 @@ Generation and verification: 15–60 ms per document; every output passed verifi
 - 404 for `/api/document-intelligence/*`: the route must be in `run_worker_first` in `wrangler.jsonc`.
 - A stale `workerd` process can hold port 8799; stop it and restart `pnpm dev`.
 
+## Hosted product (/document-intelligence/app)
+
+Firms sign in by email link, build templates once and reuse them for jobs. Plan, decisions and runbook: `docs/document-intelligence-platform.md`.
+
+- Discovery: placeholders and blanks (rules) → typed candidates (dates, amounts, UEN, NRIC/FIN, email, phone, share quantities) → model, given the candidates as hints → learn-from-examples (2+ completed copies; what differs becomes a field). Every suggestion is reviewed.
+- Templates: anchored OOXML with `{{key}}` tokens, plus a Word content-control version (tag = field key); lists (repeating table rows); PDF form fields and placeholders.
+- Jobs: values (firm or client questionnaire), draft documents (Word + PDF copy), approval by someone other than the preparer, signature links with a certificate, completion; files deleted automatically after the retention period.
+- Storage: D1 metadata, R2 blobs AES-256-GCM per firm. Model: self-hosted server behind Cloudflare Access (`DOCINT_MODEL_URL`), Workers AI if configured instead, loopback Ollama in development.
+
+Local development: `pnpm migrate:local`, set `DOCINT_DATA_KEY` and `DOCINT_OLLAMA_URL` in `.dev.vars`, `pnpm dev:local`, open http://localhost:8799/document-intelligence/app. Sign-in links print in the wrangler log when no email provider is set.
+
 ## Production gaps
 
-- Hosting: the model and service run on one machine; a hosted, authenticated service is needed to sell it.
-- Accounts, organisations, template library and retention rules.
-- PDF output and filling flat PDF forms; repeating rows (lists of transferors, register rows); client questionnaire links; approvals and e-signature.
+- Model server: provision the tunnel and Access application (runbook); a model-free analysis mode when the model is down.
+- GLiNER entities, OCR for scanned PDFs, Docling/Granite layout and LibreOffice (.doc input) need the planned Python sidecar.
+- E-signature is a simple electronic signature with an audit trail, not a certificate-based digital signature.
+- Billing, firm data export, SSO.
 - The preview is approximate; a value replacing text split across differently formatted runs takes the first run's formatting.

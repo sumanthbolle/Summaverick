@@ -554,9 +554,9 @@ describe("learning from completed examples (no AI)", () => {
     const s = new Session();
     const d = await s.addDocument("A.docx", A, "template");
     const ex = await s.addDocument("A2.docx", variant, "template");
-    s.applyOps(s.version, [{ op: "set_role", documentId: ex.id, role: "supporting" }]);
-    expect(ex.role).toBe("supporting");
-    expect(() => s.applyOps(s.version, [{ op: "set_role", documentId: d.id, role: "supporting" }])).toThrow(/at least one/);
+    s.applyOps(s.version, [{ op: "set_role", documentId: ex.id, role: "example" }]);
+    expect(ex.role).toBe("example");
+    expect(() => s.applyOps(s.version, [{ op: "set_role", documentId: d.id, role: "example" }])).toThrow(/at least one/);
   });
 });
 
@@ -592,5 +592,70 @@ describe("Word content controls", () => {
     const filled = fillContentControls(ctl, { transferor: "Jonas Ebbe" });
     expect(block(analyseDocx(filled, "f.docx", "f"), "RESOLVED THAT the transfer").text).toContain("from Jonas Ebbe to");
     expect(toContentControls(files["templates/A.template.docx"]!, {}).controls).toBe(1);
+  });
+});
+
+describe("DocBench regressions (deterministic, synthetic fixtures)", () => {
+  const DB = (p: string) => new Uint8Array(readFileSync(resolve(root, "services/document-intelligence/fixtures/docbench", p)));
+  const run = async (files: [string, string, "template" | "example" | "supporting"][]) => {
+    const s = new Session();
+    s.mode = "deterministic";
+    const docs: { id: string }[] = [];
+    for (const [p, name] of files) docs.push(await s.addDocument(name, DB(p), "template"));
+    files.forEach(([, , role], i) => { if (role !== "template") s.applyOps(s.version, [{ op: "set_role", documentId: docs[i]!.id, role }]); });
+    await s.analyse(null as never, { id: "j", stage: "parsing", detail: "", done: false, startedAt: Date.now(), controller: new AbortController(), timings: {} });
+    return s;
+  };
+
+  it("rejects the disguised invalid file before parsing", async () => {
+    const s = new Session();
+    await expect(s.addDocument("x.docx", DB("03_edge_cases/12_invalid_file.docx"), "template")).rejects.toThrow(/not a Word/);
+  });
+
+  it("reads Word content controls natively and treats a prompt as no value", async () => {
+    const s = await run([["02_formats/03_customer_acceptance.docx", "c.docx", "template"]]);
+    const name = s.fields.find((f) => f.key === "customer.name")!;
+    const ref = s.fields.find((f) => f.key === "customer.reference")!;
+    expect(name.provenance).toBe("native");
+    expect(name.note).toMatch(/prompt/);
+    expect(ref.note).not.toMatch(/prompt/);
+    expect(s.fields.some((f) => f.label === "Review date" && f.type === "date")).toBe(true);
+  });
+
+  it("blocks approval while hidden text is present and never makes signatures fields", async () => {
+    const s = await run([["03_edge_cases/05_mapping_stress.docx", "m.docx", "template"]]);
+    s.applyOps(s.version, s.fields.map((f) => ({ op: "update", fieldId: f.id, status: "confirmed" })));
+    expect(s.approvalProblems().join(" ")).toMatch(/Hidden text/);
+    const t = await run([["01_demo/02_transfer_instruction_A.docx", "t.docx", "template"]]);
+    expect(t.fields.some((f) => /signature/i.test(f.label))).toBe(false);
+    expect(t.fields.some((f) => /representative/i.test(f.label))).toBe(true);
+  });
+
+  it("requires a decision when supporting evidence disagrees", async () => {
+    const s = await run([["01_demo/01_resolution_example_A.docx", "a.docx", "template"], ["03_edge_cases/08_conflicting_support.pdf", "s.pdf", "supporting"]]);
+    expect(s.conflicts.map((c) => [c.templateValue, c.supportingValue])).toEqual([["999", "1,009"]]);
+    s.applyOps(s.version, s.fields.map((f) => ({ op: "update", fieldId: f.id, status: "confirmed" })));
+    expect(s.approvalProblems().join(" ")).toMatch(/conflicting/);
+    s.applyOps(s.version, [{ op: "resolve_conflict", conflictId: s.conflicts[0]!.id, choice: "template" }]);
+    expect(s.approvalProblems().join(" ")).not.toMatch(/conflicting/);
+  });
+
+  it("fills AcroForm text fields and the checkbox and keeps the form fillable", async () => {
+    const s = await run([["02_formats/06_fillable_intake.pdf", "f.pdf", "template"]]);
+    expect(s.fields.find((f) => /evidence/.test(f.key))!.type).toBe("boolean");
+    s.applyOps(s.version, s.fields.map((f) => ({ op: "update", fieldId: f.id, status: "confirmed" })));
+    const a = s.approve();
+    const g = await s.generate(a.version, Object.fromEntries(a.fields.map((f) => [f.key, f.type === "boolean" ? "Yes" : "A & B"])));
+    const { PDFDocument } = await import("pdf-lib");
+    const form = (await PDFDocument.load(g.outputs.find((o) => o.name.endsWith(".pdf"))!.bytes)).getForm();
+    expect(form.getCheckBox("evidence_attached").isChecked()).toBe(true);
+    expect(form.getTextField("company_name").getText()).toBe("A & B");
+  });
+
+  it("learns every changing cell from two completed examples", async () => {
+    const s = await run([["01_demo/01_resolution_example_A.docx", "a.docx", "template"], ["01_demo/01_resolution_example_B.docx", "b.docx", "example"]]);
+    const values = s.fields.flatMap((f) => f.occurrences.map((o) => ("blankSlotId" in o.anchor ? "" : o.anchor.expectedText)));
+    for (const v of ["Theo Example", "DEMO-CO-104", "02 December 2026"]) expect(values).toContain(v);
+    expect(values.some((v) => v.includes("01 January 2020"))).toBe(false);
   });
 });

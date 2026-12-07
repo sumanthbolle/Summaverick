@@ -1,0 +1,12 @@
+{
+  "company.name": "Amber & Finch Demo Pte. Ltd.",
+  "company.registration": "DEMO-CO-319",
+  "transfer.from": "Leah Example",
+  "transfer.to": "Quartz Harbour Demo Ltd.",
+  "transfer.quantity": 2500,
+  "transfer.consideration": 6250,
+  "transfer.currency": "SGD",
+  "resolution.date": "08 December 2026",
+  "director.1": "Jon Example",
+  "director.2": "Ada Example"
+}

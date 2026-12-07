@@ -79,7 +79,7 @@ export async function chatJson<T>(
   user: string,
   schema: object,
   opts: { signal?: AbortSignal; maxTokens?: number } = {},
-): Promise<{ value: T; ms: number; attempts: number }> {
+): Promise<{ value: T; ms: number; attempts: number; tokensIn?: number; tokensOut?: number }> {
   if (cfg.kind === "workers-ai") return chatJsonWorkersAi<T>(cfg, system, user, schema, opts);
   const started = Date.now();
   for (let attempt = 1; attempt <= 2; attempt++) {
@@ -109,10 +109,10 @@ export async function chatJson<T>(
       throw new ModelError("offline", "The local model is not reachable.");
     }
     if (!res.ok) throw new ModelError("http", `The model returned an error (${res.status}).`);
-    const body = (await res.json()) as { message?: { content?: string } };
+    const body = (await res.json()) as { message?: { content?: string }; prompt_eval_count?: number; eval_count?: number };
     const content = body.message?.content ?? "";
     try {
-      return { value: JSON.parse(content) as T, ms: Date.now() - started, attempts: attempt };
+      return { value: JSON.parse(content) as T, ms: Date.now() - started, attempts: attempt, tokensIn: body.prompt_eval_count, tokensOut: body.eval_count };
     } catch {
       if (attempt === 2) throw new ModelError("invalid_output", "The model did not return valid structured output.");
     }

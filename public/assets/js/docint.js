@@ -129,7 +129,8 @@ function renderFiles() {
       "select",
       { "aria-label": `Role of ${d.fileName}`, disabled: docs.length < 2 || state.busy, onchange: (e) => mapping([{ op: "set_role", documentId: d.id, role: e.target.value }]) },
       el("option", { value: "template", text: "Template source", selected: d.role === "template" }),
-      el("option", { value: "supporting", text: "Completed example (compare)", selected: d.role === "supporting" }),
+      el("option", { value: "example", text: "Completed example (compare)", selected: d.role === "example" }),
+      el("option", { value: "supporting", text: "Supporting evidence (check)", selected: d.role === "supporting" }),
     );
     list.append(
       el(
@@ -519,6 +520,26 @@ function fieldExtras(f) {
 function renderReview() {
   const box = $("[data-review]");
   box.replaceChildren();
+  // Conflicts between a template and supporting evidence must be decided before approval.
+  const open = (state.view?.conflicts ?? []).filter((c) => !c.resolution);
+  if (open.length)
+    box.append(
+      el("h3", { class: "docint-h", text: `Conflicts to resolve (${open.length})` }),
+      el(
+        "ul",
+        {},
+        open.map((c) =>
+          el(
+            "li",
+            { "data-kind": "conflict" },
+            el("p", { text: `${c.label}: “${c.templateValue}” in the template, “${c.supportingValue}” in ${c.documentName}.` }),
+            el("button", { type: "button", class: "text-link", text: "Template is right", onclick: () => mapping([{ op: "resolve_conflict", conflictId: c.id, choice: "template" }]) }),
+            el("button", { type: "button", class: "text-link", text: "Evidence is right", onclick: () => mapping([{ op: "resolve_conflict", conflictId: c.id, choice: "supporting" }]) }),
+            el("button", { type: "button", class: "text-link", text: "Not the same thing", onclick: () => mapping([{ op: "resolve_conflict", conflictId: c.id, choice: "dismissed" }]) }),
+          ),
+        ),
+      ),
+    );
   // A suggestion disappears once a field covers its place.
   const covered = (r) => r.anchor && state.view.fields.some((f) => f.occurrences.some((o) => o.documentId === r.documentId && o.blockId === r.anchor.blockId && o.start < r.anchor.end && r.anchor.start < o.end));
   const items = (state.view?.reviewItems ?? []).filter((r) => !covered(r) && (r.kind !== "possible_occurrence" || (r.fieldId && state.view.fields.some((f) => f.id === r.fieldId))));
@@ -535,7 +556,9 @@ function renderReview() {
           { "data-kind": r.kind },
           el("p", { text: r.reason }),
           el("span", { class: "docint-muted", text: docName(r.documentId) }),
-          r.kind === "candidate" && r.anchor
+          r.kind === "possible_merge" && r.fieldId && r.mergeIntoId
+            ? el("button", { type: "button", class: "text-link", text: "Merge", onclick: () => mapping([{ op: "merge", fieldId: r.fieldId, intoFieldId: r.mergeIntoId }]) })
+            : r.kind === "candidate" && r.anchor
             ? el("button", { type: "button", class: "text-link", text: "Add as field", onclick: () => mapping([{ op: "add_field", documentId: r.documentId, blockId: r.anchor.blockId, start: r.anchor.start, end: r.anchor.end, label: r.suggestedLabel, type: r.suggestedType }]) })
             : r.kind === "possible_occurrence" && r.anchor
             ? el("button", { type: "button", class: "text-link", text: "Add to field", onclick: () => mapping([{ op: "add_occurrence", fieldId: r.fieldId, documentId: r.documentId, blockId: r.anchor.blockId, start: r.anchor.start, end: r.anchor.end }]) })

@@ -158,7 +158,7 @@ export function createDocintServer(opts: ServerOptions) {
       if (rest[0] === "documents" && rest.length === 1 && method === "POST") {
         route = "documents.upload";
         if (s.state === "analysing") return fail(res, 409, "busy", "Wait for the analysis to finish.");
-        const role = url.searchParams.get("role") === "supporting" ? "supporting" : "template";
+        const role = (["supporting", "example"].includes(url.searchParams.get("role") ?? "") ? url.searchParams.get("role") : "template") as "template";
         const rawName = String(req.headers["x-file-name"] ?? "document.docx");
         let name = rawName;
         try {
