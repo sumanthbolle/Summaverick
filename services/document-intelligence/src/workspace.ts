@@ -83,9 +83,9 @@ export interface Approved {
 }
 
 export class Session {
-  readonly id = `s_${randomBytes(18).toString("base64url")}`;
-  readonly token = randomBytes(24).toString("base64url");
-  readonly createdAt = Date.now();
+  id = `s_${randomBytes(18).toString("base64url")}`;
+  token = randomBytes(24).toString("base64url");
+  createdAt = Date.now();
   lastSeen = Date.now();
   documents = new Map<string, DocEntry>();
   fields: Field[] = [];
@@ -452,75 +452,52 @@ export class Session {
   /** Deterministic generation from the approved mapping and the entered values. */
   generate(approvedVersion: number, values: Record<string, unknown>): { outputs: Output[]; manifest: object; reports: Record<string, ValidationReport> } {
     if (!this.approved || this.approved.version !== approvedVersion) throw new DocError("stale", "The template changed since approval. Approve it again.");
-    const docxIds = new Set([...this.documents.values()].filter((d) => d.role === "template" && d.format === "docx").map((d) => d.id));
-    if (!docxIds.size) throw new DocError("analysis_only", "These documents are PDFs, which are analysis-only in this demo. Download the field report in the template bundle instead.");
-    // Only fields that appear in a Word document are filled (PDF-only fields belong to the report).
-    const fields = this.approved.fields.filter((f) => f.occurrences.some((o) => docxIds.has(o.documentId)));
-    const clean: Record<string, string> = {};
-    const errors: string[] = [];
-    let unresolvedOptional = 0;
-    for (const f of fields) {
-      const raw = values[f.key];
-      const v = raw === undefined || raw === null ? "" : String(raw).slice(0, 4000);
-      if (!v.trim()) {
-        if (f.required) errors.push(`${f.label} is required.`);
-        else unresolvedOptional++;
-        clean[f.key] = "";
-        continue;
-      }
-      const formatted = formatValue(f, v, this.exampleFor(f));
-      if (formatted === null) errors.push(`${f.label} is not a valid ${f.type}.`);
-      else clean[f.key] = formatted;
-    }
-    if (errors.length) throw new DocError("invalid_values", errors.join(" "));
     this.state = "generating";
+    let result;
+    try {
+      result = generateDocuments(this.approved, [...this.documents.values()], values, { draftMarker: true });
+    } catch (e) {
+      this.state = "approved";
+      throw e;
+    }
     for (const id of [...this.outputs.keys()]) if (id !== this.approved.templateBundle.id) this.outputs.delete(id);
-    const outputs: Output[] = [];
-    const reports: Record<string, ValidationReport> = {};
-    const docs = [...this.documents.values()].filter((d) => d.role === "template" && d.format === "docx");
-    for (const d of docs) {
-      const edits: Edit[] = [];
-      // Every approved place is rewritten, blank optional ones too: an example value is never left behind.
-      for (const f of fields) for (const o of f.occurrences) if (o.documentId === d.id) edits.push({ anchor: o.anchor, value: clean[f.key] ?? "" });
-      const r = renderDocx(d.bytes, d.fileName, d.ir, edits, { draftMarker: true });
-      const report = validateOutput(d.ir, r.bytes, d.fileName, r.expected, true);
-      reports[d.id] = report;
-      if (!report.ok) {
-        this.state = "approved";
-        throw new DocError("validation_failed", `${d.fileName}: the generated file did not pass validation (${report.staticMismatches.length} unchanged passages differ, ${report.editMismatches.length} fields misplaced). Nothing was produced.`);
-      }
-      const out: Output = { id: `o_${randomBytes(6).toString("hex")}`, name: `${d.fileName.replace(/\.docx$/i, "")} — draft.docx`, mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", bytes: r.bytes };
-      outputs.push(out);
-    }
-    if (outputs.length > 1) {
-      const files: Record<string, Uint8Array> = {};
-      for (const o of outputs) files[o.name] = o.bytes;
-      outputs.push({ id: `o_${randomBytes(6).toString("hex")}`, name: "document-package.zip", mime: "application/zip", bytes: zipSync(files, { level: 6 }) });
-    }
-    for (const o of outputs) this.outputs.set(o.id, o);
-    const manifest = {
-      generatedAt: new Date().toISOString(),
-      schemaVersion: this.approved.schemaVersion,
-      mappingVersion: this.approved.version,
-      inputs: docs.map((d) => ({ fileName: d.fileName, sha256: d.ir.sha256 })),
-      outputs: outputs.map((o) => ({ name: o.name, sha256: createHash("sha256").update(o.bytes).digest("hex"), bytes: o.bytes.length })),
-      validatedFields: fields.length,
-      unresolvedOptionalFields: unresolvedOptional,
-      validation: Object.fromEntries(Object.entries(reports).map(([id, r]) => [this.documents.get(id)?.fileName ?? id, { staticPassagesChecked: r.checkedBlocks - r.editedBlocks, editedPassages: r.editedBlocks, staticMismatches: r.staticMismatches.length, draftMarker: r.draftMarker }])),
-      limitations: [
-        "Draft for professional review. Layout can differ where new values are longer or shorter than the originals.",
-        "Only the approved places were changed; wording elsewhere was verified unchanged.",
-      ],
-    };
-    this.manifest = manifest;
+    for (const o of result.outputs) this.outputs.set(o.id, o);
+    this.manifest = result.manifest;
     this.state = "generated";
-    return { outputs, manifest, reports };
+    return result;
   }
 
-  /** The first example value of a field (to copy its date/number style). */
-  private exampleFor(f: Field): string | null {
-    for (const o of f.occurrences) if (!isSlot(o.anchor) && o.anchor.expectedText.trim()) return o.anchor.expectedText.trim();
-    return null;
+  /** Serializable state (no document bytes, no outputs): the caller stores bytes and IRs separately. */
+  snapshot(): SessionSnapshot {
+    const { templateBundle: _b, ...approved } = this.approved ?? ({} as Approved);
+    return {
+      id: this.id,
+      createdAt: this.createdAt,
+      version: this.version,
+      state: this.state,
+      fields: this.fields,
+      reviewItems: this.reviewItems,
+      approved: this.approved ? (approved as Omit<Approved, "templateBundle">) : null,
+      documents: [...this.documents.values()].map((d) => ({ id: d.id, fileName: d.fileName, role: d.role, format: d.format, sample: d.sample, analysis: d.analysis })),
+    };
+  }
+
+  /** Rebuild a session from a snapshot plus each document's bytes and IR. */
+  static restore(snap: SessionSnapshot, docs: Map<string, { bytes: Uint8Array; ir: DocumentIR }>): Session {
+    const s = new Session();
+    s.id = snap.id;
+    s.createdAt = snap.createdAt;
+    s.version = snap.version;
+    s.state = snap.state;
+    s.fields = snap.fields;
+    s.reviewItems = snap.reviewItems;
+    for (const m of snap.documents) {
+      const d = docs.get(m.id);
+      if (!d) continue;
+      s.documents.set(m.id, { ...m, bytes: d.bytes, ir: d.ir });
+    }
+    if (snap.approved) s.approved = { ...snap.approved, templateBundle: { id: "bundle", name: "template-bundle.zip", mime: "application/zip", bytes: new Uint8Array() } };
+    return s;
   }
 
   wipe() {
@@ -537,6 +514,93 @@ export class Session {
     this.manifest = null;
     this.state = "empty";
   }
+}
+
+export interface SessionSnapshot {
+  id: string;
+  createdAt: number;
+  version: number;
+  state: SessionState;
+  fields: Field[];
+  reviewItems: ReviewItem[];
+  approved: Omit<Approved, "templateBundle"> | null;
+  documents: Omit<DocEntry, "bytes" | "ir">[];
+}
+
+/** The first example value of a field (to copy its date/number style). */
+export function exampleFor(f: Field): string | null {
+  for (const o of f.occurrences) if (!isSlot(o.anchor) && o.anchor.expectedText.trim()) return o.anchor.expectedText.trim();
+  return null;
+}
+
+/**
+ * Deterministic generation from approved fields and entered values, independent of
+ * any session: used by the demo session and by saved templates in the hosted product.
+ * Every output is re-read and compared with its source; nothing is returned on failure.
+ */
+export function generateDocuments(
+  approved: { fields: Field[]; schemaVersion: string; version: number },
+  documents: Pick<DocEntry, "id" | "fileName" | "role" | "format" | "bytes" | "ir">[],
+  values: Record<string, unknown>,
+  opts: { draftMarker: boolean },
+): { outputs: Output[]; manifest: object; reports: Record<string, ValidationReport> } {
+  const docs = documents.filter((d) => d.role === "template" && d.format === "docx");
+  const docxIds = new Set(docs.map((d) => d.id));
+  if (!docxIds.size) throw new DocError("analysis_only", "These documents are PDFs, which are analysis-only here. Download the field report in the template bundle instead.");
+  // Only fields that appear in a Word document are filled (PDF-only fields belong to the report).
+  const fields = approved.fields.filter((f) => f.occurrences.some((o) => docxIds.has(o.documentId)));
+  const clean: Record<string, string> = {};
+  const errors: string[] = [];
+  let unresolvedOptional = 0;
+  for (const f of fields) {
+    const raw = values[f.key];
+    const v = raw === undefined || raw === null ? "" : String(raw).slice(0, 4000);
+    if (!v.trim()) {
+      if (f.required) errors.push(`${f.label} is required.`);
+      else unresolvedOptional++;
+      clean[f.key] = "";
+      continue;
+    }
+    const formatted = formatValue(f, v, exampleFor(f));
+    if (formatted === null) errors.push(`${f.label} is not a valid ${f.type}.`);
+    else clean[f.key] = formatted;
+  }
+  if (errors.length) throw new DocError("invalid_values", errors.join(" "));
+  const outputs: Output[] = [];
+  const reports: Record<string, ValidationReport> = {};
+  for (const d of docs) {
+    const edits: Edit[] = [];
+    // Every approved place is rewritten, blank optional ones too: an example value is never left behind.
+    for (const f of fields) for (const o of f.occurrences) if (o.documentId === d.id) edits.push({ anchor: o.anchor, value: clean[f.key] ?? "" });
+    const r = renderDocx(d.bytes, d.fileName, d.ir, edits, { draftMarker: opts.draftMarker });
+    const report = validateOutput(d.ir, r.bytes, d.fileName, r.expected, opts.draftMarker);
+    reports[d.id] = report;
+    if (!report.ok) {
+      throw new DocError("validation_failed", `${d.fileName}: the generated file did not pass validation (${report.staticMismatches.length} unchanged passages differ, ${report.editMismatches.length} fields misplaced). Nothing was produced.`);
+    }
+    const suffix = opts.draftMarker ? " — draft" : "";
+    outputs.push({ id: `o_${randomBytes(6).toString("hex")}`, name: `${d.fileName.replace(/\.docx$/i, "")}${suffix}.docx`, mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", bytes: r.bytes });
+  }
+  if (outputs.length > 1) {
+    const files: Record<string, Uint8Array> = {};
+    for (const o of outputs) files[o.name] = o.bytes;
+    outputs.push({ id: `o_${randomBytes(6).toString("hex")}`, name: "document-package.zip", mime: "application/zip", bytes: zipSync(files, { level: 6 }) });
+  }
+  const manifest = {
+    generatedAt: new Date().toISOString(),
+    schemaVersion: approved.schemaVersion,
+    mappingVersion: approved.version,
+    inputs: docs.map((d) => ({ fileName: d.fileName, sha256: d.ir.sha256 })),
+    outputs: outputs.map((o) => ({ name: o.name, sha256: createHash("sha256").update(o.bytes).digest("hex"), bytes: o.bytes.length })),
+    validatedFields: fields.length,
+    unresolvedOptionalFields: unresolvedOptional,
+    validation: Object.fromEntries(Object.entries(reports).map(([id, r]) => [docs.find((d) => d.id === id)?.fileName ?? id, { staticPassagesChecked: r.checkedBlocks - r.editedBlocks, editedPassages: r.editedBlocks, staticMismatches: r.staticMismatches.length, draftMarker: r.draftMarker }])),
+    limitations: [
+      ...(opts.draftMarker ? ["Draft for professional review. Layout can differ where new values are longer or shorter than the originals."] : []),
+      "Only the approved places were changed; wording elsewhere was verified unchanged.",
+    ],
+  };
+  return { outputs, manifest, reports };
 }
 
 export type Op =

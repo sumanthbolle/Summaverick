@@ -21,8 +21,9 @@
       // Corporate pretty paths with no file of their own (src/index.ts PAGES).
       "/products/everyday", "/technology/connectors",
       "/admin/*",
-      // The live document demo API (local proxy in dev; "local demo only" on the deployed site).
-      "/api/document-intelligence/*"
+      // Every API route is the Worker's (without this, /api/* fell through to the 404 page).
+      "/api/*",
+      "/document-intelligence/app", "/document-intelligence/q/*", "/document-intelligence/sign/*"
     ]
   },
   "routes": [
@@ -48,6 +49,8 @@
       "id": "648c1f767e62415b93070adc8aafe177"
     }
   ],
+  // Document Intelligence model (Gemma on Workers AI, zero data retention).
+  "ai": { "binding": "AI" },
   "r2_buckets": [
     { "binding": "BODIES", "bucket_name": "summaverick-content" }
   ],

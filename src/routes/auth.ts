@@ -201,7 +201,7 @@ export function authRoutes(route: RouteMaker): RouteDef[] {
       );
       if (!rl.allowed) return error(429, "rate_limited", "too many requests");
 
-      const body = await readJson<{ email?: string }>(req);
+      const body = await readJson<{ email?: string; next?: string }>(req);
       const email = body?.email?.trim().toLowerCase();
       if (!email || !email.includes("@")) return badRequest("valid email required");
 
@@ -214,7 +214,8 @@ export function authRoutes(route: RouteMaker): RouteDef[] {
         expires_at: now + MAGIC_TTL_MS,
         consumed_at: null,
       });
-      const link = `${ctx.env.PUBLIC_ORIGIN}/api/auth/callback?token=${token}`;
+      const next = safeNext(body?.next);
+      const link = `${ctx.env.PUBLIC_ORIGIN}/api/auth/callback?token=${token}${next ? `&next=${encodeURIComponent(next)}` : ""}`;
       await sendMagicEmail(ctx.env, email, link);
       // Never reveal whether the email exists.
       return ok({ sent: true });
@@ -245,7 +246,7 @@ export function authRoutes(route: RouteMaker): RouteDef[] {
       if (user) await completeLogin(ctx.env, ctx.session, user.id);
       return new Response(null, {
         status: 302,
-        headers: { location: "/?signedin=1" },
+        headers: { location: safeNext(ctx.url.searchParams.get("next")) ?? "/?signedin=1" },
       });
     }),
 
@@ -263,6 +264,12 @@ export function authRoutes(route: RouteMaker): RouteDef[] {
       return res;
     }),
   ];
+}
+
+/** Where a sign-in link may return to: only known app paths on this origin (no open redirect). */
+function safeNext(raw: unknown): string | null {
+  const s = typeof raw === "string" ? raw : "";
+  return /^\/document-intelligence\/app(?:\?[\w=&%.-]*)?$/.test(s) ? s : null;
 }
 
 function toArrayBuffer(u: Uint8Array): ArrayBuffer {

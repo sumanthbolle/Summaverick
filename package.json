@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Summaverick — personal intelligence, enterprise agentic systems, data connectors, and AI engineering",
+  "description": "Summaverick \u2014 personal intelligence, enterprise agentic systems, data connectors, and AI engineering",
   "engines": {
     "node": ">=20"
   },
@@ -23,13 +23,14 @@
     "brand:apply": "node scripts/apply-brand.mjs",
     "verify": "node scripts/verify.mjs",
     "verify:ui": "node scripts/verify/homepage.mjs && node scripts/verify/responsive.mjs && node scripts/verify/journeys.mjs",
-    "docint": "node services/document-intelligence/src/server.ts"
+    "docint": "node services/document-intelligence/src/server.ts",
+    "dev:local": "node scripts/dev-local.mjs --port 8799"
   },
   "dependencies": {
     "@simplewebauthn/server": "^13.1.1",
     "@xmldom/xmldom": "0.9.8",
     "fflate": "0.8.2",
-    "pdfjs-dist": "4.10.38"
+    "unpdf": "2.2.0"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250620.0",

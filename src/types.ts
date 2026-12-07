@@ -11,6 +11,8 @@ export interface Env {
   DB: D1Database;
   CONFIG: KVNamespace;
   BODIES: R2Bucket;
+  /** Workers AI (Document Intelligence model). Absent in plain local dev. */
+  AI?: Ai;
 
   // Plain vars (wrangler.jsonc `vars`)
   ENVIRONMENT: string;
@@ -30,6 +32,14 @@ export interface Env {
   /** Local live document demo only (.dev.vars): the presenter-hosted service and its proxy secret. */
   DOCINT_SERVICE_URL?: string;
   DOCINT_SHARED_SECRET?: string;
+  /** Hosted Document Intelligence: base64 key (32+ random bytes) that encrypts every stored document. */
+  DOCINT_DATA_KEY?: string;
+  /** Optional model override (default @cf/google/gemma-4-26b-a4b-it on Workers AI). */
+  DOCINT_MODEL?: string;
+  /** Local development only: loopback Ollama URL used when no AI binding is present. */
+  DOCINT_OLLAMA_URL?: string;
+  /** Sender for Document Intelligence emails (defaults to MAGIC_LINK_FROM). */
+  DOCINT_MAIL_FROM?: string;
   RESEND_API_KEY?: string;
 }
 

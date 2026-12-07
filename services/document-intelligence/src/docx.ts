@@ -7,7 +7,7 @@
  * user approved. Untouched package parts are carried over unchanged.
  */
 import { unzipSync, zipSync, strFromU8, strToU8 } from "fflate";
-import { DOMParser, XMLSerializer } from "@xmldom/xmldom";
+import { DOMParser, XMLSerializer, type Document, type Element, type Node } from "@xmldom/xmldom";
 import { createHash } from "node:crypto";
 
 export const W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -279,7 +279,7 @@ export function buildIR(entries: Record<string, Uint8Array>, fileName: string, b
 
     let n = 0;
     const short = partShort(part.path);
-    walkPart(root, (p, cell) => {
+    walkPart(root!, (p, cell) => {
       const id = `${short}:p${n++}`;
       part.paragraphs.set(id, p);
       const text = paragraphText(p);
@@ -368,7 +368,7 @@ export function checkAnchor(ir: DocumentIR, anchor: Anchor): string | null {
 
 function setText(t: Element, text: string) {
   while (t.firstChild) t.removeChild(t.firstChild);
-  t.appendChild(t.ownerDocument.createTextNode(text));
+  t.appendChild(t.ownerDocument!.createTextNode(text));
   t.setAttributeNS(XML_NS, "xml:space", "preserve");
 }
 
@@ -380,7 +380,7 @@ function writeValue(t: Element, before: string, value: string, after: string) {
     return;
   }
   const run = t.parentNode as Element;
-  const doc = t.ownerDocument;
+  const doc = t.ownerDocument!;
   setText(t, before + lines[0]);
   let anchor: Node = t;
   for (let i = 1; i < lines.length; i++) {
@@ -411,7 +411,7 @@ function applyTextEdit(p: Element, start: number, end: number, value: string) {
 }
 
 function applySlotEdit(p: Element, value: string) {
-  const doc = p.ownerDocument;
+  const doc = p.ownerDocument!;
   // Clear underscores or dots that stood in for the value, then add one run.
   for (const s of segmentsOf(p)) if (s.el) setText(s.el, "");
   const run = doc.createElementNS(W_NS, "w:r");
@@ -505,7 +505,7 @@ export function renderDocx(
   }
   for (const name of Object.keys(entries)) {
     const part = parts.find((pp) => pp.path === name);
-    if (part) out[name] = strToU8(serializer.serializeToString(part.doc as never));
+    if (part) out[name] = strToU8(serializer.serializeToString(part.doc));
     else if (opts.stripMetadata && name === "docProps/core.xml") out[name] = strToU8(stripCore(strFromU8(entries[name]!)));
     else out[name] = entries[name]!;
   }
@@ -618,7 +618,7 @@ export function fillTemplate(template: Uint8Array, values: Record<string, string
       const replaced = text.replace(/\{\{([a-z0-9_.]+)\}\}/g, (m, key: string) => (key in values ? values[key]! : m));
       if (replaced !== text) setText(t, replaced);
     }
-    out[name] = strToU8(new XMLSerializer().serializeToString(doc as never));
+    out[name] = strToU8(new XMLSerializer().serializeToString(doc));
   }
   return zipSync(out, { level: 6 });
 }

@@ -29,3 +29,9 @@ MAGIC_LINK_FROM="login@summaverick.com"
 #   DOCINT_SHARED_SECRET=... node services/document-intelligence/src/server.ts
 DOCINT_SERVICE_URL="http://127.0.0.1:8790"
 DOCINT_SHARED_SECRET=""
+
+# Hosted Document Intelligence (/document-intelligence/app) in local development:
+#   DOCINT_DATA_KEY: base64 of 32+ random bytes (`openssl rand -base64 32`); encrypts stored documents.
+#   DOCINT_OLLAMA_URL: loopback Ollama used instead of Workers AI while developing.
+DOCINT_DATA_KEY=""
+DOCINT_OLLAMA_URL="http://127.0.0.1:11434"

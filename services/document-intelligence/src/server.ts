@@ -18,6 +18,7 @@ import { dirname, join } from "node:path";
 import { Session, SESSION_LIMITS, type Job, type Op } from "./workspace.ts";
 import { DocError, LIMITS, isSlot } from "./docx.ts";
 import { modelConfigFromEnv, providerStatus, type ModelConfig } from "./model.ts";
+import { view } from "./view.ts";
 
 const PREFIX = "/api/document-intelligence";
 const here = dirname(fileURLToPath(import.meta.url));
@@ -84,60 +85,6 @@ function safeEqual(a: string, b: string): boolean {
 function attachmentName(name: string): string {
   const ascii = name.replace(/[^\w .()-]/g, "_");
   return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
-}
-
-/** What the client sees of a session: the IR subset, fields with evidence, review items and readiness. */
-function view(s: Session, provider: object) {
-  const docs = [...s.documents.values()].map((d) => ({
-    id: d.id,
-    fileName: d.fileName,
-    role: d.role,
-    format: d.format,
-    sample: d.sample,
-    sha256: d.ir.sha256,
-    analysis: d.analysis,
-    generationBlockers: d.ir.generationBlockers,
-    warnings: d.ir.warnings,
-    blocks: d.ir.blocks.map((b) => ({ id: b.id, kind: b.kind, part: b.part, text: b.text, table: b.table, label: b.label, heading: b.heading })),
-  }));
-  const fieldKeyToId = new Map(s.fields.map((f) => [f.key, f.id]));
-  const fields = s.fields.map((f) => {
-    const ev = s.fieldEvidence(f);
-    return {
-      id: f.id,
-      key: f.key,
-      label: f.label,
-      type: f.type,
-      group: f.group,
-      required: f.required,
-      status: f.status,
-      provenance: f.provenance,
-      note: f.note,
-      options: f.options,
-      conflict: ev.conflict,
-      occurrences: f.occurrences.map((o, i) => ({
-        index: i,
-        documentId: o.documentId,
-        ...(isSlot(o.anchor) ? { blankSlotId: o.anchor.blankSlotId } : { blockId: o.anchor.blockId, start: o.anchor.start, end: o.anchor.end, text: o.anchor.expectedText }),
-      })),
-    };
-  });
-  return {
-    sessionId: s.id,
-    state: s.state,
-    version: s.version,
-    provider,
-    documents: docs,
-    fields,
-    reviewItems: s.reviewItems.map((r) => ({ ...r, fieldId: r.fieldKey ? fieldKeyToId.get(r.fieldKey) ?? null : null })),
-    approvalProblems: s.state === "empty" ? [] : s.approvalProblems(),
-    approved: s.approved
-      ? { generatable: [...s.documents.values()].some((d) => d.role === "template" && d.format === "docx"), version: s.approved.version, schemaVersion: s.approved.schemaVersion, approvedAt: s.approved.approvedAt, residualWarnings: s.approved.residualWarnings, templateBundleId: s.approved.templateBundle.id, fields: s.approved.fields.map((f) => ({ key: f.key, label: f.label, type: f.type, group: f.group, required: f.required, options: f.options, example: f.occurrences.map((o) => (isSlot(o.anchor) ? "" : o.anchor.expectedText)).find(Boolean) ?? "" })) }
-      : null,
-    outputs: [...s.outputs.values()].map((o) => ({ id: o.id, name: o.name, bytes: o.bytes.length })),
-    manifest: s.manifest,
-    limits: { maxFiles: SESSION_LIMITS.maxFiles, maxFileMiB: LIMITS.maxFileBytes / 1048576, idleMinutes: SESSION_LIMITS.idleMs / 60000 },
-  };
 }
 
 export function createDocintServer(opts: ServerOptions) {

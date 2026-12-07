@@ -31,24 +31,18 @@ export async function analysePdf(bytes: Uint8Array, fileName: string, documentId
   if (/\/(JavaScript|JS|Launch|EmbeddedFile|RichMedia)\b/.test(head)) {
     throw new DocError("pdf_active_content", "PDFs with scripts, launch actions or embedded files are not accepted.");
   }
-  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  // unpdf ships a serverless pdf.js build that runs in Node and in Workers alike.
+  const { getDocumentProxy } = await import("unpdf");
   let doc;
   try {
-    doc = await pdfjs.getDocument({
-      data: new Uint8Array(bytes), // pdf.js takes ownership of the buffer
-      isEvalSupported: false,
-      disableFontFace: true,
-      useSystemFonts: false,
-      stopAtErrors: true,
-      verbosity: 0,
-    }).promise;
+    doc = await getDocumentProxy(new Uint8Array(bytes), { disableFontFace: true, useSystemFonts: false, stopAtErrors: true, verbosity: 0 } as never);
   } catch (e) {
     const name = (e as Error).name;
     if (name === "PasswordException") throw new DocError("encrypted", "Password-protected PDFs are not accepted.");
     throw new DocError("corrupt", "The PDF could not be read (it may be damaged).");
   }
   if (doc.numPages > PDF_LIMITS.maxPages) {
-    await doc.destroy();
+    await doc.cleanup?.();
     throw new DocError("too_many_pages", `PDFs are limited to ${PDF_LIMITS.maxPages} pages in this demo.`);
   }
   const blocks: Block[] = [];
@@ -85,7 +79,7 @@ export async function analysePdf(bytes: Uint8Array, fileName: string, documentId
     }
     page.cleanup();
   }
-  await doc.destroy();
+  await doc.cleanup?.();
   if (blocks.length > PDF_LIMITS.maxBlocks) throw new DocError("too_many_blocks", "The PDF is too long for this demo.");
   if (emptyPages) warnings.push(`${emptyPages} page${emptyPages === 1 ? " has" : "s have"} no text layer (scanned?). Those pages were not analysed: scanned PDFs need OCR, which this demo does not do.`);
   warnings.push("Text read from the PDF line by line; the preview is not the page image.");
