@@ -42,6 +42,10 @@ export interface Block {
   label?: string;
   style?: string;
   heading?: boolean;
+  /** PDF lines: page (1-based), baseline y, font size, and x/width per text span (character offsets). */
+  pdf?: { page: number; y: number; size: number; spans: { start: number; end: number; x: number; w: number }[] };
+  /** PDF form (AcroForm) text field name, for blank slots that are real form fields. */
+  pdfField?: string;
 }
 
 export interface DocumentIR {

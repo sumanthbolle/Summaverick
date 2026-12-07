@@ -45,11 +45,10 @@ for (const f of approved.fields) {
     f.type === "decimal" ? "12.5" :
     f.type === "currency" ? "SGD 61,400.00" :
     f.type === "boolean" ? "Yes" :
-    `New ${f.label.slice(0, 30)}`;
+    process.env.CLI_SHORT ? ["Alex Tan", "Bo Lim", "Chen Wei", "Dara Ng"][Object.keys(values).length % 4]! : `New ${f.label.slice(0, 30)}`;
 }
 const t1 = Date.now();
-// PDFs are analysis-only: no generation, the bundle's field report is the output.
-const gen = doc.format === "pdf" ? { outputs: [], reports: {} } : s.generate(approved.version, values);
+const gen = await s.generate(approved.version, values).catch((e) => (doc.format === "pdf" ? { outputs: [], reports: {}, note: (e as Error).message } : Promise.reject(e)));
 const { outputs, reports } = gen;
 const tRender = Date.now() - t1;
 mkdirSync(outDir, { recursive: true });

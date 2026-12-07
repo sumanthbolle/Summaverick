@@ -662,7 +662,7 @@ export async function produce(env: Env, job: JobRow, final: boolean): Promise<Jo
   const schema = JSON.parse(t.schema_json) as TemplateSchema;
   const docs = await templateDocuments(env, t);
   const values = await jobValues(env, job);
-  const result = generateDocuments({ fields: schema.fields, schemaVersion: schema.schemaVersion, version: schema.mappingVersion, repeats: schema.repeats ?? [] }, docs, values, { draftMarker: !final });
+  const result = await generateDocuments({ fields: schema.fields, schemaVersion: schema.schemaVersion, version: schema.mappingVersion, repeats: schema.repeats ?? [] }, docs, values, { draftMarker: !final });
   // A new set replaces the previous one of the same kind; drafts are dropped when finals are made.
   await dropOutputs(env, job, (o) => o.final === final || final);
   const stored: JobOutput[] = [];

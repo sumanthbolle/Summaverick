@@ -21,7 +21,7 @@ import {
 } from "./docx.ts";
 import { discover, FIELD_TYPES, safeKey, type FieldType, type Occurrence, type ReviewItem } from "./discovery.ts";
 import type { ModelConfig } from "./model.ts";
-import { analysePdf, isPdf } from "./pdf.ts";
+import { analysePdf, fillPdf, isPdf, pdfAnchorFillable, type PdfEdit } from "./pdf.ts";
 
 export const SESSION_LIMITS = { maxFiles: 5, idleMs: 30 * 60 * 1000, maxAgeMs: 2 * 60 * 60 * 1000 };
 
@@ -39,6 +39,8 @@ export interface Field {
   note: string | null;
   options: string[];
   occurrences: Occurrence[];
+  /** PDF only: the reviewer confirmed the printed text at this field's places is a placeholder that may be covered. */
+  coverPrinted?: boolean;
 }
 
 /** A table row generated once per list item (directors, transferors, shareholders). */
@@ -284,6 +286,7 @@ export class Session {
             f.status = op.status as FieldStatus;
           }
           if (op.options !== undefined) f.options = op.options.map((o) => String(o).slice(0, 80)).filter(Boolean).slice(0, 30);
+          if (op.coverPrinted !== undefined) f.coverPrinted = !!op.coverPrinted;
           break;
         }
         case "add_field": {
@@ -556,12 +559,12 @@ export class Session {
   }
 
   /** Deterministic generation from the approved mapping and the entered values. */
-  generate(approvedVersion: number, values: Record<string, unknown>): { outputs: Output[]; manifest: object; reports: Record<string, ValidationReport> } {
+  async generate(approvedVersion: number, values: Record<string, unknown>): Promise<{ outputs: Output[]; manifest: object; reports: Record<string, ValidationReport> }> {
     if (!this.approved || this.approved.version !== approvedVersion) throw new DocError("stale", "The template changed since approval. Approve it again.");
     this.state = "generating";
     let result;
     try {
-      result = generateDocuments(this.approved, [...this.documents.values()], values, { draftMarker: true });
+      result = await generateDocuments(this.approved, [...this.documents.values()], values, { draftMarker: true });
     } catch (e) {
       this.state = "approved";
       throw e;
@@ -647,15 +650,19 @@ export function exampleFor(f: Field): string | null {
  * any session: used by the demo session and by saved templates in the hosted product.
  * Every output is re-read and compared with its source; nothing is returned on failure.
  */
-export function generateDocuments(
+export async function generateDocuments(
   approved: { fields: Field[]; schemaVersion: string; version: number; repeats?: ApprovedRepeat[] },
   documents: Pick<DocEntry, "id" | "fileName" | "role" | "format" | "bytes" | "ir">[],
   values: Record<string, unknown>,
   opts: { draftMarker: boolean },
-): { outputs: Output[]; manifest: object; reports: Record<string, ValidationReport> } {
+): Promise<{ outputs: Output[]; manifest: object; reports: Record<string, ValidationReport> }> {
   const docs = documents.filter((d) => d.role === "template" && d.format === "docx");
-  const docxIds = new Set(docs.map((d) => d.id));
-  if (!docxIds.size) throw new DocError("analysis_only", "These documents are PDFs, which are analysis-only here. Download the field report in the template bundle instead.");
+  const pdfDocs = documents.filter((d) => d.role === "template" && d.format === "pdf");
+  // A PDF place is filled only when it is a form field or a placeholder; printed example text is reported instead.
+  const fillable = (d: (typeof pdfDocs)[number], o: Occurrence, f: Field) => pdfAnchorFillable(d.ir, isSlot(o.anchor) ? o.anchor.blankSlotId : o.anchor.blockId, isSlot(o.anchor) ? null : o.anchor.expectedText, !!f.coverPrinted);
+  const pdfFillIds = new Set(pdfDocs.filter((d) => approved.fields.some((f) => f.occurrences.some((o) => o.documentId === d.id && fillable(d, o, f)))).map((d) => d.id));
+  const docxIds = new Set([...docs.map((d) => d.id), ...pdfFillIds]);
+  if (!docxIds.size) throw new DocError("analysis_only", "None of these documents has a place that can be filled (PDF places that hold printed example text are report-only). Download the field report in the template bundle instead.");
   // Only fields that appear in a Word document are filled (PDF-only fields belong to the report).
   const repeats = (approved.repeats ?? []).filter((g) => docxIds.has(g.documentId));
   const listKeys = new Set(repeats.flatMap((g) => g.fieldKeys));
@@ -734,6 +741,26 @@ export function generateDocuments(
     const suffix = opts.draftMarker ? " — draft" : "";
     outputs.push({ id: `o_${randomBytes(6).toString("hex")}`, name: `${d.fileName.replace(/\.docx$/i, "")}${suffix}.docx`, mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", bytes: r.bytes });
   }
+  const pdfNotes: string[] = [];
+  for (const d of pdfDocs) {
+    const edits: PdfEdit[] = [];
+    let skipped = 0;
+    for (const f of fields) {
+      for (const o of f.occurrences) {
+        if (o.documentId !== d.id) continue;
+        if (!fillable(d, o, f)) {
+          skipped++;
+          continue;
+        }
+        edits.push(isSlot(o.anchor) ? { blockId: o.anchor.blankSlotId, value: clean[f.key] ?? "" } : { blockId: o.anchor.blockId, start: o.anchor.start, end: o.anchor.end, value: clean[f.key] ?? "", cover: !!f.coverPrinted });
+      }
+    }
+    if (skipped) pdfNotes.push(`${d.fileName}: ${skipped} place${skipped === 1 ? "" : "s"} hold printed example text and ${skipped === 1 ? "was" : "were"} not filled (see the field report).`);
+    if (!edits.length) continue;
+    const bytes = await fillPdf(d.bytes, d.ir, edits, { draftMarker: opts.draftMarker });
+    const suffix = opts.draftMarker ? " — draft" : "";
+    outputs.push({ id: `o_${randomBytes(6).toString("hex")}`, name: `${d.fileName.replace(/\.pdf$/i, "")}${suffix}.pdf`, mime: "application/pdf", bytes });
+  }
   if (outputs.length > 1) {
     const files: Record<string, Uint8Array> = {};
     for (const o of outputs) files[o.name] = o.bytes;
@@ -749,6 +776,7 @@ export function generateDocuments(
     unresolvedOptionalFields: unresolvedOptional,
     validation: Object.fromEntries(Object.entries(reports).map(([id, r]) => [docs.find((d) => d.id === id)?.fileName ?? id, { staticPassagesChecked: r.checkedBlocks - r.editedBlocks, editedPassages: r.editedBlocks, staticMismatches: r.staticMismatches.length, draftMarker: r.draftMarker }])),
     limitations: [
+      ...pdfNotes,
       ...(opts.draftMarker ? ["Draft for professional review. Layout can differ where new values are longer or shorter than the originals."] : []),
       "Only the approved places were changed; wording elsewhere was verified unchanged.",
     ],
@@ -757,7 +785,7 @@ export function generateDocuments(
 }
 
 export type Op =
-  | { op: "update"; fieldId: string; label?: string; key?: string; type?: string; group?: string; required?: boolean; status?: string; options?: string[] }
+  | { op: "update"; fieldId: string; label?: string; key?: string; type?: string; group?: string; required?: boolean; status?: string; options?: string[]; coverPrinted?: boolean }
   | { op: "add_field"; documentId: string; blockId: string; start: number; end: number; label?: string; type?: string }
   | { op: "add_occurrence"; fieldId: string; documentId: string; blockId: string; start: number; end: number }
   | { op: "remove_occurrence"; fieldId: string; index: number }

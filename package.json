@@ -30,6 +30,7 @@
     "@simplewebauthn/server": "^13.1.1",
     "@xmldom/xmldom": "0.9.8",
     "fflate": "0.8.2",
+    "pdf-lib": "1.17.1",
     "unpdf": "2.2.0"
   },
   "devDependencies": {

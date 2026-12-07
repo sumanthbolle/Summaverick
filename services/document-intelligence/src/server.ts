@@ -232,7 +232,7 @@ export function createDocintServer(opts: ServerOptions) {
         route = "generate";
         const body = await readJson<{ approvedVersion: number; values: Record<string, unknown> }>(req);
         const t = Date.now();
-        s.generate(Number(body.approvedVersion), body.values ?? {});
+        await s.generate(Number(body.approvedVersion), body.values ?? {});
         return json(res, 200, { renderMs: Date.now() - t, view: view(s, await providerStatus(opts.model)) });
       }
       if (rest[0] === "outputs" && rest[1] && method === "GET") {

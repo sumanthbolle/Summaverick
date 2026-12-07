@@ -225,8 +225,8 @@ describe("workspace rules", () => {
     s.applyOps(s.version, s.fields.map((f) => ({ op: "update", fieldId: f.id, status: "confirmed" })));
     const a = s.approve();
     const keys = Object.fromEntries(a.fields.map((f) => [f.label, f.key]));
-    expect(() => s.generate(a.version, {})).toThrow(/required/);
-    const g = s.generate(a.version, { [keys.Transferor!]: "Jonas Ebbe", [keys.Shares!]: "4000", [keys["Resolution date"]!]: "2027-01-05" });
+    await expect(s.generate(a.version, {})).rejects.toThrow(/required/);
+    const g = await s.generate(a.version, { [keys.Transferor!]: "Jonas Ebbe", [keys.Shares!]: "4000", [keys["Resolution date"]!]: "2027-01-05" });
     const text = analyseDocx(g.outputs[0]!.bytes, "A.docx", "x").blocks.map((b) => b.text).join("\n");
     expect(text).toContain("Jonas Ebbe");
     expect(text).toContain("4,000"); // the original wrote 1,250
@@ -235,7 +235,7 @@ describe("workspace rules", () => {
     s.applyOps(s.version, [{ op: "update", fieldId: s.fields[0]!.id, label: "Seller" }]);
     expect(s.approved).toBeNull();
     expect(s.outputs.size).toBe(0);
-    expect(() => s.generate(a.version, {})).toThrow(/Approve it again/);
+    await expect(s.generate(a.version, {})).rejects.toThrow(/Approve it again/);
   });
 
   it("builds a reusable template whose tokens fill again", async () => {
@@ -385,7 +385,7 @@ describe("PDF (analysis only)", () => {
     const ir = await analysePdf(pdf(["Transfer of 500 shares", "from xx to xx"]), "t.pdf", "p");
     expect(ir.blocks.map((b) => b.text)).toEqual(["Transfer of 500 shares", "from xx to xx"]);
     expect(ir.blocks[0]!.id).toBe("page1:l0");
-    expect(ir.generationBlockers.join(" ")).toMatch(/analysis only/);
+    expect(ir.blocks[0]!.pdf?.page).toBe(1);
     const p = patternSuggestions(ir, []);
     expect(p).toHaveLength(2); // two generic "xx" are two fields, not one
   });
@@ -395,7 +395,7 @@ describe("PDF (analysis only)", () => {
     await expect(analysePdf(pdf(["x"], "/OpenAction << /S /JavaScript /JS (app.alert(1)) >> "), "t.pdf", "p")).rejects.toThrow(/scripts/);
   });
 
-  it("approves a PDF-only session but refuses to generate from it", async () => {
+  it("approves a PDF-only session but does not paint over printed example text", async () => {
     const { analysePdf } = await import("../services/document-intelligence/src/pdf.ts");
     void analysePdf;
     const s = new Session();
@@ -407,7 +407,7 @@ describe("PDF (analysis only)", () => {
     s.applyOps(s.version, s.fields.map((f) => ({ op: "update", fieldId: f.id, status: "confirmed" })));
     const a = s.approve();
     expect(JSON.parse(strFromU8(unzipSync(a.templateBundle.bytes)["field-report.json"]!)).fields[0].foundIn[0].location).toBe("page 1, line 0");
-    expect(() => s.generate(a.version, { [a.fields[0]!.key]: "x" })).toThrow(/analysis-only/);
+    await expect(s.generate(a.version, { [a.fields[0]!.key]: "x" })).rejects.toThrow(/report-only/);
   });
 });
 
@@ -449,13 +449,13 @@ describe("repeating rows (lists)", () => {
     const nameKey = a.fields.find((f) => f.label === "Director name")!.key;
     const dateKey = a.fields.find((f) => f.label === "Date")!.key;
     const people = ["Ana Lim", "Bo Tan", "Chen Wei"].map((n, i) => ({ [nameKey]: n, [dateKey]: `2027-01-0${i + 1}` }));
-    const g = s.generate(a.version, { directors: people });
+    const g = await s.generate(a.version, { directors: people });
     const text = analyseDocx(g.outputs[0]!.bytes, "A.docx", "x").blocks.map((b) => b.text);
     for (const n of ["Ana Lim", "Bo Tan", "Chen Wei"]) expect(text).toContain(n);
     expect(text.join("\n")).not.toContain("Priyanka Vaswani");
     expect(text.join("\n")).not.toContain("Daniel Ferreira-Lim");
     expect(text.join("\n")).toContain("3 January 2027");
-    expect(() => s.generate(a.version, { directors: [] })).toThrow(/at least one entry/);
+    await expect(s.generate(a.version, { directors: [] })).rejects.toThrow(/at least one entry/);
   });
 
   it("keeps one token row per list in the reusable template", async () => {
@@ -466,5 +466,62 @@ describe("repeating rows (lists)", () => {
     const text = analyseDocx(tpl, "t.docx", "t").blocks.map((b) => b.text).join("\n");
     expect(text).toMatch(/\{\{directors\.director_name\}\}/);
     expect(text).not.toContain("Priyanka");
+  });
+});
+
+describe("PDF filling", () => {
+  function pdf(lines: string[]): Uint8Array {
+    const stream = "BT /F1 12 Tf " + lines.map((l, i) => `1 0 0 1 72 ${720 - i * 20} Tm (${l}) Tj`).join(" ") + " ET";
+    const objs = [
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+      `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ];
+    let out = "%PDF-1.4\n";
+    const offsets: number[] = [];
+    objs.forEach((o, i) => { offsets.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+    const xref = out.length;
+    out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("");
+    out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+    return strToU8(out);
+  }
+
+  it("writes values over placeholders (xx) and reads them back", async () => {
+    const s = new Session();
+    const d = await s.addDocument("acra.pdf", pdf(["Share transfer from xx to xx", "Dated ________________ in Singapore"]), "template");
+    d.analysis = { status: "done" };
+    const [l0, l1] = d.ir.blocks;
+    const first = l0!.text.indexOf("xx");
+    const second = l0!.text.lastIndexOf("xx");
+    const blank = l1!.text.indexOf("_");
+    s.applyOps(s.version, [
+      { op: "add_field", documentId: d.id, blockId: l0!.id, start: first, end: first + 2, label: "Transferor" },
+      { op: "add_field", documentId: d.id, blockId: l0!.id, start: second, end: second + 2, label: "Transferee" },
+      { op: "add_field", documentId: d.id, blockId: l1!.id, start: blank, end: blank + 16, label: "Date" },
+    ]);
+    s.applyOps(s.version, s.fields.map((f) => ({ op: "update", fieldId: f.id, status: "confirmed" })));
+    const a = s.approve();
+    const keys = Object.fromEntries(a.fields.map((f) => [f.label, f.key]));
+    const g = await s.generate(a.version, { [keys.Transferor!]: "Ann", [keys.Transferee!]: "Bo", [keys.Date!]: "1 May 2027" });
+    const out = g.outputs.find((o) => o.name.endsWith(".pdf"))!;
+    const { analysePdf } = await import("../services/document-intelligence/src/pdf.ts");
+    const text = (await analysePdf(out.bytes, "o.pdf", "o")).blocks.map((b) => b.text).join(" ");
+    expect(text).toContain("Ann");
+    expect(text).toContain("1 May 2027");
+    expect(text).toContain("DEMO / DRAFT");
+  });
+
+  it("refuses a value that does not fit its place instead of overlapping text", async () => {
+    const s = new Session();
+    const d = await s.addDocument("acra.pdf", pdf(["from xx to xx"]), "template");
+    d.analysis = { status: "done" };
+    const l0 = d.ir.blocks[0]!;
+    const i = l0.text.indexOf("xx");
+    s.applyOps(s.version, [{ op: "add_field", documentId: d.id, blockId: l0.id, start: i, end: i + 2, label: "Transferor" }]);
+    s.applyOps(s.version, s.fields.map((f) => ({ op: "update", fieldId: f.id, status: "confirmed" })));
+    const a = s.approve();
+    await expect(s.generate(a.version, { [a.fields[0]!.key]: "Bartholomew Montgomery-Fitzwilliam Holdings Pte. Ltd." })).rejects.toThrow(/does not fit/);
   });
 });

@@ -172,7 +172,7 @@ export function blocksMessage(ir: DocumentIR, chunk: Block[], index: number, tot
 }
 
 // [Name], {{name}}, «name», <<name>>, ____ and standalone xx / XX (common in corporate secretarial drafts).
-const PLACEHOLDER = /\[[^\][\n]{1,60}\]|\{\{\s*[\w .-]{1,60}\s*\}\}|«[^»\n]{1,60}»|<<[^<>\n]{1,60}>>|_{4,}|\b[Xx]{2,4}\b/g;
+const PLACEHOLDER = /\[[^\][\n]{1,60}\]|\{\{\s*[\w .-]{1,60}\s*\}\}|«[^»\n]{1,60}»|<<[^<>\n]{1,60}>>|_{4,}|\b[Xx]{2,12}\b|\b(?:DD|dd)[ ./-]?(?:MM|mm)[ ./-]?(?:YYYY|yyyy|YY|yy)\b/g;
 
 function placeholderLabel(text: string): string {
   return text.replace(/^[\[{«<]+|[\]}»>]+$/g, "").replace(/_/g, " ").trim();
@@ -293,10 +293,11 @@ export function patternSuggestions(ir: DocumentIR, taken: FieldSuggestion[]): Fi
       const named = placeholderLabel(m[0]);
       // Generic placeholders (xx, ____) say nothing about their role: each is its own field, labelled by
       // the words before it ("from xx to xx" is two people). Named ones ([Client Name]) share one field.
-      const generic = !named || /^[xX]+$/.test(named);
+      const isDate = /^(?:DD|dd)[ ./-]?(?:MM|mm)/.test(m[0]);
+      const generic = !named || /^[xX]+$/.test(named) || isDate;
       const before = b.text.slice(0, start).trim().split(/\s+/).slice(-3).join(" ").replace(/[^\p{L}\p{N} ]+/gu, "").trim();
       const label = generic ? `Blank${before ? ` after “${before}”` : ""}` : named;
-      out.push({ key: safeKey(generic ? `blank_${before || "value"}` : label, `placeholder_${out.length + 1}`), label: label.slice(0, 80), type: "text", group: "Details", observedValues: [], required: true, provenance: "pattern", note: generic ? "Generic placeholder: name it and confirm its role." : "Explicit placeholder in the document.", occurrences: [{ documentId: ir.documentId, anchor }], ...(generic ? { generic: true } : {}) } as FieldSuggestion);
+      out.push({ key: safeKey(generic ? `blank_${before || "value"}` : label, `placeholder_${out.length + 1}`), label: label.slice(0, 80), type: isDate ? "date" : "text", group: "Details", observedValues: [], required: true, provenance: "pattern", note: generic ? "Generic placeholder: name it and confirm its role." : "Explicit placeholder in the document.", occurrences: [{ documentId: ir.documentId, anchor }], ...(generic ? { generic: true } : {}) } as FieldSuggestion);
     }
   }
   // The same named placeholder in several places is one field; generic ones stay apart.
