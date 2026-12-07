@@ -20,7 +20,9 @@
       "/article/*",
       // Corporate pretty paths with no file of their own (src/index.ts PAGES).
       "/products/everyday", "/technology/connectors",
-      "/admin/*"
+      "/admin/*",
+      // The live document demo API (local proxy in dev; "local demo only" on the deployed site).
+      "/api/document-intelligence/*"
     ]
   },
   "routes": [

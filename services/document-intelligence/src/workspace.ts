@@ -1,0 +1,595 @@
+/*
+ * workspace.ts — one session's documents, reviewed field mapping, approval,
+ * generation and outputs. Everything lives in memory for the session and is
+ * dropped on Clear session or TTL expiry; nothing is written to disk or logs.
+ */
+import { randomBytes, createHash } from "node:crypto";
+import { zipSync, strToU8 } from "fflate";
+import {
+  analyseDocx,
+  allPartTexts,
+  checkAnchor,
+  isSlot,
+  renderDocx,
+  validateOutput,
+  DocError,
+  type Anchor,
+  type DocumentIR,
+  type Edit,
+  type ValidationReport,
+} from "./docx.ts";
+import { discover, FIELD_TYPES, safeKey, type FieldType, type Occurrence, type ReviewItem } from "./discovery.ts";
+import type { ModelConfig } from "./model.ts";
+import { analysePdf, isPdf } from "./pdf.ts";
+
+export const SESSION_LIMITS = { maxFiles: 5, idleMs: 30 * 60 * 1000, maxAgeMs: 2 * 60 * 60 * 1000 };
+
+export type FieldStatus = "needs_review" | "confirmed" | "not_applicable" | "fixed";
+
+export interface Field {
+  id: string;
+  key: string;
+  label: string;
+  type: FieldType;
+  group: string;
+  required: boolean;
+  status: FieldStatus;
+  provenance: "model" | "pattern" | "manual";
+  note: string | null;
+  options: string[];
+  occurrences: Occurrence[];
+}
+
+export interface DocEntry {
+  id: string;
+  fileName: string;
+  role: "template" | "supporting";
+  /** docx: full flow. pdf: analysis only (fields, schema, field report; no generation). */
+  format: "docx" | "pdf";
+  sample: boolean;
+  bytes: Uint8Array;
+  ir: DocumentIR;
+  analysis: { status: "pending" | "running" | "done" | "error"; documentType?: string; summary?: string; error?: string; stats?: Record<string, number> };
+}
+
+export interface Job {
+  id: string;
+  stage: "parsing" | "candidate_discovery" | "semantic_mapping" | "review_ready" | "error" | "partial";
+  detail: string;
+  done: boolean;
+  error?: string;
+  startedAt: number;
+  finishedAt?: number;
+  controller: AbortController;
+  timings: Record<string, number>;
+}
+
+export interface Output {
+  id: string;
+  name: string;
+  mime: string;
+  bytes: Uint8Array;
+}
+
+export type SessionState = "empty" | "uploaded" | "analysing" | "review" | "approved" | "generating" | "generated" | "error" | "partial";
+
+export interface Approved {
+  version: number;
+  schemaVersion: string;
+  fields: Field[];
+  templateBundle: Output;
+  residualWarnings: string[];
+  approvedAt: string;
+}
+
+export class Session {
+  readonly id = `s_${randomBytes(18).toString("base64url")}`;
+  readonly token = randomBytes(24).toString("base64url");
+  readonly createdAt = Date.now();
+  lastSeen = Date.now();
+  documents = new Map<string, DocEntry>();
+  fields: Field[] = [];
+  reviewItems: ReviewItem[] = [];
+  version = 0;
+  state: SessionState = "empty";
+  jobs = new Map<string, Job>();
+  approved: Approved | null = null;
+  outputs = new Map<string, Output>();
+  manifest: object | null = null;
+  deleted = false;
+
+  touch() {
+    this.lastSeen = Date.now();
+  }
+  expired(now = Date.now()): boolean {
+    return now - this.lastSeen > SESSION_LIMITS.idleMs || now - this.createdAt > SESSION_LIMITS.maxAgeMs;
+  }
+
+  /** Any mapping change revokes approval and drops generated files. */
+  private invalidate() {
+    this.approved = null;
+    this.outputs.clear();
+    this.manifest = null;
+    if (this.state === "approved" || this.state === "generated") this.state = "review";
+  }
+
+  async addDocument(fileName: string, bytes: Uint8Array, role: "template" | "supporting", sample = false): Promise<DocEntry> {
+    if (this.documents.size >= SESSION_LIMITS.maxFiles) throw new DocError("too_many_files", `At most ${SESSION_LIMITS.maxFiles} files per session.`);
+    const id = `d${this.documents.size + 1}_${randomBytes(4).toString("hex")}`;
+    const safeName = fileName.replace(/[^\w .()-]/g, "_").slice(0, 120) || "document.docx";
+    // The format comes from the bytes, not the name; each reader validates its container and throws DocError.
+    const format = isPdf(bytes) ? "pdf" : "docx";
+    const ir = format === "pdf" ? await analysePdf(bytes, safeName, id) : analyseDocx(bytes, safeName, id);
+    if (this.deleted) throw new DocError("not_found", "This session has ended.");
+    const entry: DocEntry = { id, fileName: safeName, role, format, sample, bytes, ir, analysis: { status: "pending" } };
+    this.documents.set(id, entry);
+    this.state = "uploaded";
+    this.invalidate();
+    return entry;
+  }
+
+  removeDocument(id: string) {
+    if (!this.documents.delete(id)) throw new DocError("not_found", "No such document.");
+    for (const f of this.fields) f.occurrences = f.occurrences.filter((o) => o.documentId !== id);
+    this.fields = this.fields.filter((f) => f.occurrences.length || f.provenance === "manual");
+    this.reviewItems = this.reviewItems.filter((r) => r.documentId !== id);
+    this.version++;
+    this.invalidate();
+    if (!this.documents.size) this.state = "empty";
+  }
+
+  /** Real analysis: discovery runs per template document with the configured model. */
+  async analyse(cfg: ModelConfig, job: Job): Promise<void> {
+    this.state = "analysing";
+    this.invalidate();
+    const templates = [...this.documents.values()].filter((d) => d.role === "template");
+    let failures = 0;
+    for (const d of templates) {
+      if (job.controller.signal.aborted || this.deleted) return;
+      job.stage = "parsing";
+      job.detail = `Parsed ${d.fileName}: ${d.ir.blocks.length} blocks`;
+      d.analysis = { status: "running" };
+      const t0 = Date.now();
+      try {
+        const r = await discover(d.ir, cfg, (stage, detail) => {
+          job.stage = stage;
+          job.detail = `${d.fileName}: ${detail}`;
+        }, job.controller.signal);
+        if (this.deleted) return;
+        job.timings[`model_${d.id}`] = r.stats.modelMs;
+        job.timings[`total_${d.id}`] = Date.now() - t0;
+        // Replace this document's earlier suggestions; keep fields the user created or linked.
+        for (const f of this.fields) f.occurrences = f.occurrences.filter((o) => o.documentId !== d.id || f.provenance === "manual");
+        this.fields = this.fields.filter((f) => f.occurrences.length);
+        this.reviewItems = this.reviewItems.filter((x) => x.documentId !== d.id).concat(r.reviewItems);
+        for (const s of r.fields) {
+          this.fields.push({
+            id: `f_${randomBytes(5).toString("hex")}`,
+            key: this.uniqueKey(s.key),
+            label: s.label,
+            type: s.type,
+            group: s.group,
+            required: s.required,
+            status: "needs_review",
+            provenance: s.provenance,
+            note: s.note,
+            options: [],
+            occurrences: s.occurrences,
+          });
+        }
+        d.analysis = { status: "done", documentType: r.documentType, summary: r.summary, stats: { ...r.stats } };
+      } catch (e) {
+        failures++;
+        d.analysis = { status: "error", error: e instanceof Error && "code" in e ? e.message : "Analysis failed." };
+        if ((e as Error).name === "AbortError") return;
+      }
+    }
+    this.version++;
+    job.done = true;
+    job.finishedAt = Date.now();
+    if (failures && failures === templates.length) {
+      job.stage = "error";
+      job.error = templates[0]?.analysis.error ?? "Analysis failed.";
+      this.state = "error";
+    } else if (failures) {
+      job.stage = "partial";
+      this.state = "partial";
+    } else {
+      job.stage = "review_ready";
+      this.state = "review";
+    }
+  }
+
+  private uniqueKey(key: string, exceptId?: string): string {
+    let k = key;
+    let n = 2;
+    while (this.fields.some((f) => f.key === k && f.id !== exceptId)) k = `${key}_${n++}`.slice(0, 64);
+    return k;
+  }
+
+  private field(id: string): Field {
+    const f = this.fields.find((x) => x.id === id);
+    if (!f) throw new DocError("not_found", "No such field.");
+    return f;
+  }
+
+  private anchorFromSelection(documentId: string, blockId: string, start: number, end: number): Anchor {
+    const d = this.documents.get(documentId);
+    if (!d) throw new DocError("not_found", "No such document.");
+    const b = d.ir.blocks.find((x) => x.id === blockId);
+    if (!b) throw new DocError("not_found", "No such block.");
+    if (b.kind === "blank_slot") return { blankSlotId: b.id };
+    const anchor = { blockId, start, end, expectedText: b.text.slice(start, end) };
+    const problem = checkAnchor(d.ir, anchor);
+    if (problem) throw new DocError("bad_selection", `That selection cannot be a field (${problem}).`);
+    return anchor;
+  }
+
+  private assertNoOverlap(documentId: string, anchor: Anchor, exceptFieldId?: string) {
+    for (const f of this.fields) {
+      if (f.id === exceptFieldId || f.status === "not_applicable") continue;
+      for (const o of f.occurrences) {
+        if (o.documentId !== documentId) continue;
+        const a = o.anchor;
+        const clash = isSlot(a) || isSlot(anchor) ? isSlot(a) && isSlot(anchor) && a.blankSlotId === anchor.blankSlotId : a.blockId === anchor.blockId && a.start < anchor.end && anchor.start < a.end;
+        if (clash) throw new DocError("overlap", `That text is already part of "${f.label}".`);
+      }
+    }
+  }
+
+  /** Review edits; rejects stale versions. Every edit revokes approval. */
+  applyOps(version: number, ops: Op[]): void {
+    if (version !== this.version) throw new DocError("stale", "The mapping changed in another step. Reload and try again.");
+    for (const op of ops.slice(0, 50)) {
+      switch (op.op) {
+        case "update": {
+          const f = this.field(op.fieldId);
+          if (op.label !== undefined) f.label = String(op.label).slice(0, 80) || f.label;
+          if (op.key !== undefined) f.key = this.uniqueKey(safeKey(String(op.key), f.key), f.id);
+          if (op.type !== undefined) {
+            if (!(FIELD_TYPES as readonly string[]).includes(op.type)) throw new DocError("bad_type", "Unknown field type.");
+            f.type = op.type as FieldType;
+          }
+          if (op.group !== undefined) f.group = String(op.group).slice(0, 40) || "Details";
+          if (op.required !== undefined) f.required = !!op.required;
+          if (op.status !== undefined) {
+            if (!["needs_review", "confirmed", "not_applicable", "fixed"].includes(op.status)) throw new DocError("bad_status", "Unknown status.");
+            f.status = op.status as FieldStatus;
+          }
+          if (op.options !== undefined) f.options = op.options.map((o) => String(o).slice(0, 80)).filter(Boolean).slice(0, 30);
+          break;
+        }
+        case "add_field": {
+          const anchor = this.anchorFromSelection(op.documentId, op.blockId, op.start, op.end);
+          this.assertNoOverlap(op.documentId, anchor);
+          const label = String(op.label || ("expectedText" in anchor ? anchor.expectedText : "Field")).slice(0, 80);
+          this.fields.push({
+            id: `f_${randomBytes(5).toString("hex")}`,
+            key: this.uniqueKey(safeKey(op.label || label, "field")),
+            label,
+            type: (FIELD_TYPES as readonly string[]).includes(op.type ?? "") ? (op.type as FieldType) : "text",
+            group: "Details",
+            required: true,
+            status: "needs_review",
+            provenance: "manual",
+            note: null,
+            options: [],
+            occurrences: [{ documentId: op.documentId, anchor }],
+          });
+          break;
+        }
+        case "add_occurrence": {
+          const f = this.field(op.fieldId);
+          const anchor = this.anchorFromSelection(op.documentId, op.blockId, op.start, op.end);
+          this.assertNoOverlap(op.documentId, anchor);
+          f.occurrences.push({ documentId: op.documentId, anchor });
+          break;
+        }
+        case "remove_occurrence": {
+          const f = this.field(op.fieldId);
+          f.occurrences.splice(op.index, 1);
+          if (!f.occurrences.length) this.fields = this.fields.filter((x) => x.id !== f.id);
+          break;
+        }
+        case "split": {
+          const f = this.field(op.fieldId);
+          const [occ] = f.occurrences.splice(op.index, 1);
+          if (!occ) throw new DocError("not_found", "No such occurrence.");
+          this.fields.push({ ...f, id: `f_${randomBytes(5).toString("hex")}`, key: this.uniqueKey(`${f.key}_2`), label: `${f.label} (2)`, status: "needs_review", occurrences: [occ] });
+          if (!f.occurrences.length) this.fields = this.fields.filter((x) => x.id !== f.id);
+          break;
+        }
+        case "merge": {
+          // Explicit reuse of one canonical field (for example the company name across two documents).
+          const from = this.field(op.fieldId);
+          const into = this.field(op.intoFieldId);
+          if (from.id === into.id) break;
+          for (const o of from.occurrences) {
+            if (!into.occurrences.some((x) => x.documentId === o.documentId && JSON.stringify(x.anchor) === JSON.stringify(o.anchor))) into.occurrences.push(o);
+          }
+          into.status = "needs_review";
+          this.fields = this.fields.filter((x) => x.id !== from.id);
+          break;
+        }
+        case "delete_field": {
+          this.fields = this.fields.filter((x) => x.id !== op.fieldId);
+          break;
+        }
+        default:
+          throw new DocError("bad_op", "Unknown change.");
+      }
+    }
+    this.version++;
+    this.invalidate();
+    if (this.state !== "analysing") this.state = "review";
+  }
+
+  /** Observed values per occurrence, and whether they disagree (shown for review). */
+  fieldEvidence(f: Field): { values: { documentId: string; value: string }[]; conflict: boolean } {
+    const values = f.occurrences.map((o) => {
+      const d = this.documents.get(o.documentId);
+      if (isSlot(o.anchor)) return { documentId: o.documentId, value: "" };
+      return { documentId: o.documentId, value: d ? o.anchor.expectedText : "" };
+    });
+    const distinct = new Set(values.map((v) => v.value).filter(Boolean));
+    return { values, conflict: distinct.size > 1 };
+  }
+
+  /** Readiness problems that block approval (shown verbatim in the UI). */
+  approvalProblems(): string[] {
+    const problems: string[] = [];
+    const templates = [...this.documents.values()].filter((d) => d.role === "template");
+    if (!templates.length) problems.push("Add at least one template source document.");
+    for (const d of templates) {
+      if (d.analysis.status !== "done") problems.push(`${d.fileName} has not been analysed.`);
+      // A PDF is analysis-only by design: it adds fields to the schema and the field report, never blocks.
+      if (d.format === "docx") for (const b of d.ir.generationBlockers) problems.push(`${d.fileName}: ${b}`);
+    }
+    const active = this.fields.filter((f) => f.status === "confirmed");
+    if (!active.length) problems.push("Confirm at least one field.");
+    const pending = this.fields.filter((f) => f.status === "needs_review");
+    if (pending.length) problems.push(`${pending.length} field${pending.length === 1 ? " still needs" : "s still need"} review (confirm, mark fixed or not applicable).`);
+    const keys = new Set<string>();
+    for (const f of active) {
+      if (keys.has(f.key)) problems.push(`Two confirmed fields share the key "${f.key}".`);
+      keys.add(f.key);
+      if (f.type === "select" && !f.options.length) problems.push(`"${f.label}" is a choice list without options.`);
+      for (const o of f.occurrences) {
+        const d = this.documents.get(o.documentId);
+        if (!d) continue;
+        const p = checkAnchor(d.ir, o.anchor);
+        if (p) problems.push(`"${f.label}": an anchor no longer matches (${p}).`);
+      }
+    }
+    for (let i = 0; i < active.length; i++) {
+      for (let j = i + 1; j < active.length; j++) {
+        for (const a of active[i]!.occurrences) {
+          for (const b of active[j]!.occurrences) {
+            if (a.documentId !== b.documentId) continue;
+            const clash = isSlot(a.anchor) || isSlot(b.anchor) ? isSlot(a.anchor) && isSlot(b.anchor) && a.anchor.blankSlotId === b.anchor.blankSlotId : a.anchor.blockId === b.anchor.blockId && a.anchor.start < b.anchor.end && b.anchor.start < a.anchor.end;
+            if (clash) problems.push(`"${active[i]!.label}" and "${active[j]!.label}" overlap.`);
+          }
+        }
+      }
+    }
+    return [...new Set(problems)];
+  }
+
+  /** Compiles the reusable template bundle and freezes the approved mapping version. */
+  approve(): Approved {
+    const problems = this.approvalProblems();
+    if (problems.length) throw new DocError("not_ready", problems.join(" "));
+    const fields: Field[] = structuredClone(this.fields.filter((f) => f.status === "confirmed"));
+    const templates = [...this.documents.values()].filter((d) => d.role === "template" && d.format === "docx");
+    const analysed = [...this.documents.values()].filter((d) => d.role === "template");
+    const files: Record<string, Uint8Array> = {};
+    const residual: string[] = [];
+    for (const d of templates) {
+      const edits: Edit[] = [];
+      for (const f of fields) for (const o of f.occurrences) if (o.documentId === d.id) edits.push({ anchor: o.anchor, value: `{{${f.key}}}` });
+      const r = renderDocx(d.bytes, d.fileName, d.ir, edits, { draftMarker: false, stripMetadata: true });
+      files[`templates/${d.fileName.replace(/\.docx$/i, "")}.template.docx`] = r.bytes;
+      // Residual scan: example values the template still contains somewhere else.
+      const texts = allPartTexts(r.bytes);
+      for (const f of fields) {
+        for (const o of f.occurrences) {
+          if (o.documentId !== d.id || isSlot(o.anchor) || o.anchor.expectedText.trim().length < 3) continue;
+          const v = o.anchor.expectedText.trim();
+          const where = texts.filter((t) => t.text.includes(v)).map((t) => t.part);
+          if (where.length) residual.push(`${d.fileName}: the example value of "${f.label}" still appears in ${where.join(", ")} (outside the mapped places). Review before sharing the template.`);
+        }
+      }
+    }
+    const schemaVersion = `${new Date().toISOString().slice(0, 10)}.v${this.version}`;
+    const schema = {
+      schemaVersion,
+      fields: fields.map((f) => ({ key: f.key, label: f.label, type: f.type, group: f.group, required: f.required, ...(f.options.length ? { options: f.options } : {}) })),
+    };
+    const mapping = {
+      schemaVersion,
+      mappingVersion: this.version,
+      documents: analysed.map((d) => ({ documentId: d.id, fileName: d.fileName, format: d.format, sha256: d.ir.sha256 })),
+      fields: fields.map((f) => ({
+        key: f.key,
+        occurrences: f.occurrences.map((o) => (isSlot(o.anchor) ? { documentId: o.documentId, blankSlotId: o.anchor.blankSlotId } : { documentId: o.documentId, blockId: o.anchor.blockId, start: o.anchor.start, end: o.anchor.end })),
+      })),
+    };
+    files["schema.json"] = strToU8(JSON.stringify(schema, null, 2));
+    // Where each field was found, per document (PDF fields carry page and line).
+    files["field-report.json"] = strToU8(
+      JSON.stringify(
+        {
+          schemaVersion,
+          documents: analysed.map((d) => ({ fileName: d.fileName, format: d.format, sha256: d.ir.sha256, support: d.format === "pdf" ? "analysis only" : "template and generation" })),
+          fields: fields.map((f) => ({
+            key: f.key,
+            label: f.label,
+            type: f.type,
+            required: f.required,
+            foundIn: f.occurrences.map((o) => {
+              const d = this.documents.get(o.documentId);
+              const where = isSlot(o.anchor) ? o.anchor.blankSlotId : o.anchor.blockId;
+              return { fileName: d?.fileName, location: d?.format === "pdf" ? where.replace(/^page(\d+):l(\d+)$/, "page $1, line $2") : where, example: isSlot(o.anchor) ? null : o.anchor.expectedText };
+            }),
+          })),
+        },
+        null,
+        2,
+      ),
+    );
+    files["mapping.json"] = strToU8(JSON.stringify(mapping, null, 2));
+    files["README.txt"] = strToU8(
+      "Summaverick Document Intelligence — template bundle (demo).\n\nEach templates/*.template.docx holds {{key}} tokens where approved fields were mapped; schema.json lists the fields and types; mapping.json records the approved anchors against the source file hashes.\nExample values were replaced only at the approved places. Automated scanning does not anonymise a template: review it before sharing.\n",
+    );
+    const bundle: Output = { id: `o_${randomBytes(6).toString("hex")}`, name: "template-bundle.zip", mime: "application/zip", bytes: zipSync(files, { level: 6 }) };
+    this.approved = { version: this.version, schemaVersion, fields, templateBundle: bundle, residualWarnings: residual, approvedAt: new Date().toISOString() };
+    this.outputs.clear();
+    this.outputs.set(bundle.id, bundle);
+    this.state = "approved";
+    return this.approved;
+  }
+
+  /** Deterministic generation from the approved mapping and the entered values. */
+  generate(approvedVersion: number, values: Record<string, unknown>): { outputs: Output[]; manifest: object; reports: Record<string, ValidationReport> } {
+    if (!this.approved || this.approved.version !== approvedVersion) throw new DocError("stale", "The template changed since approval. Approve it again.");
+    const docxIds = new Set([...this.documents.values()].filter((d) => d.role === "template" && d.format === "docx").map((d) => d.id));
+    if (!docxIds.size) throw new DocError("analysis_only", "These documents are PDFs, which are analysis-only in this demo. Download the field report in the template bundle instead.");
+    // Only fields that appear in a Word document are filled (PDF-only fields belong to the report).
+    const fields = this.approved.fields.filter((f) => f.occurrences.some((o) => docxIds.has(o.documentId)));
+    const clean: Record<string, string> = {};
+    const errors: string[] = [];
+    let unresolvedOptional = 0;
+    for (const f of fields) {
+      const raw = values[f.key];
+      const v = raw === undefined || raw === null ? "" : String(raw).slice(0, 4000);
+      if (!v.trim()) {
+        if (f.required) errors.push(`${f.label} is required.`);
+        else unresolvedOptional++;
+        clean[f.key] = "";
+        continue;
+      }
+      const formatted = formatValue(f, v, this.exampleFor(f));
+      if (formatted === null) errors.push(`${f.label} is not a valid ${f.type}.`);
+      else clean[f.key] = formatted;
+    }
+    if (errors.length) throw new DocError("invalid_values", errors.join(" "));
+    this.state = "generating";
+    for (const id of [...this.outputs.keys()]) if (id !== this.approved.templateBundle.id) this.outputs.delete(id);
+    const outputs: Output[] = [];
+    const reports: Record<string, ValidationReport> = {};
+    const docs = [...this.documents.values()].filter((d) => d.role === "template" && d.format === "docx");
+    for (const d of docs) {
+      const edits: Edit[] = [];
+      // Every approved place is rewritten, blank optional ones too: an example value is never left behind.
+      for (const f of fields) for (const o of f.occurrences) if (o.documentId === d.id) edits.push({ anchor: o.anchor, value: clean[f.key] ?? "" });
+      const r = renderDocx(d.bytes, d.fileName, d.ir, edits, { draftMarker: true });
+      const report = validateOutput(d.ir, r.bytes, d.fileName, r.expected, true);
+      reports[d.id] = report;
+      if (!report.ok) {
+        this.state = "approved";
+        throw new DocError("validation_failed", `${d.fileName}: the generated file did not pass validation (${report.staticMismatches.length} unchanged passages differ, ${report.editMismatches.length} fields misplaced). Nothing was produced.`);
+      }
+      const out: Output = { id: `o_${randomBytes(6).toString("hex")}`, name: `${d.fileName.replace(/\.docx$/i, "")} — draft.docx`, mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", bytes: r.bytes };
+      outputs.push(out);
+    }
+    if (outputs.length > 1) {
+      const files: Record<string, Uint8Array> = {};
+      for (const o of outputs) files[o.name] = o.bytes;
+      outputs.push({ id: `o_${randomBytes(6).toString("hex")}`, name: "document-package.zip", mime: "application/zip", bytes: zipSync(files, { level: 6 }) });
+    }
+    for (const o of outputs) this.outputs.set(o.id, o);
+    const manifest = {
+      generatedAt: new Date().toISOString(),
+      schemaVersion: this.approved.schemaVersion,
+      mappingVersion: this.approved.version,
+      inputs: docs.map((d) => ({ fileName: d.fileName, sha256: d.ir.sha256 })),
+      outputs: outputs.map((o) => ({ name: o.name, sha256: createHash("sha256").update(o.bytes).digest("hex"), bytes: o.bytes.length })),
+      validatedFields: fields.length,
+      unresolvedOptionalFields: unresolvedOptional,
+      validation: Object.fromEntries(Object.entries(reports).map(([id, r]) => [this.documents.get(id)?.fileName ?? id, { staticPassagesChecked: r.checkedBlocks - r.editedBlocks, editedPassages: r.editedBlocks, staticMismatches: r.staticMismatches.length, draftMarker: r.draftMarker }])),
+      limitations: [
+        "Draft for professional review. Layout can differ where new values are longer or shorter than the originals.",
+        "Only the approved places were changed; wording elsewhere was verified unchanged.",
+      ],
+    };
+    this.manifest = manifest;
+    this.state = "generated";
+    return { outputs, manifest, reports };
+  }
+
+  /** The first example value of a field (to copy its date/number style). */
+  private exampleFor(f: Field): string | null {
+    for (const o of f.occurrences) if (!isSlot(o.anchor) && o.anchor.expectedText.trim()) return o.anchor.expectedText.trim();
+    return null;
+  }
+
+  wipe() {
+    this.deleted = true;
+    for (const j of this.jobs.values()) j.controller.abort();
+    this.jobs.clear();
+    for (const d of this.documents.values()) d.bytes.fill(0);
+    this.documents.clear();
+    for (const o of this.outputs.values()) o.bytes.fill(0);
+    this.outputs.clear();
+    this.fields = [];
+    this.reviewItems = [];
+    this.approved = null;
+    this.manifest = null;
+    this.state = "empty";
+  }
+}
+
+export type Op =
+  | { op: "update"; fieldId: string; label?: string; key?: string; type?: string; group?: string; required?: boolean; status?: string; options?: string[] }
+  | { op: "add_field"; documentId: string; blockId: string; start: number; end: number; label?: string; type?: string }
+  | { op: "add_occurrence"; fieldId: string; documentId: string; blockId: string; start: number; end: number }
+  | { op: "remove_occurrence"; fieldId: string; index: number }
+  | { op: "split"; fieldId: string; index: number }
+  | { op: "merge"; fieldId: string; intoFieldId: string }
+  | { op: "delete_field"; fieldId: string };
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+function ordinal(n: number): string {
+  const s = n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th");
+  return `${n}${s}`;
+}
+
+/** Formats an entered value in the style of the document's own example where recognisable. */
+export function formatValue(f: { type: FieldType; options: string[] }, v: string, example: string | null): string | null {
+  const value = v.trim();
+  switch (f.type) {
+    case "date": {
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+      if (!m) return value; // typed in the document's own words
+      const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+      if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+      const month = MONTHS[mo - 1]!;
+      const ex = example ?? "";
+      if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(ex)) return `${String(d).padStart(2, "0")}/${String(mo).padStart(2, "0")}/${y}`;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(ex)) return value;
+      if (/^[A-Z][a-z]+ \d{1,2}, \d{4}$/.test(ex)) return `${month} ${d}, ${y}`;
+      if (/\d(st|nd|rd|th) day of/i.test(ex)) return `${ordinal(d)} day of ${month} ${y}`;
+      if (/^\d{1,2}(st|nd|rd|th) [A-Z][a-z]+ \d{4}$/.test(ex)) return `${ordinal(d)} ${month} ${y}`;
+      return `${d} ${month} ${y}`;
+    }
+    case "integer": {
+      const digits = value.replace(/[,\s]/g, "");
+      if (!/^-?\d+$/.test(digits)) return null;
+      return example && /\d,\d{3}/.test(example) ? Number(digits).toLocaleString("en-US") : digits;
+    }
+    case "decimal": {
+      const n = value.replace(/[,\s]/g, "");
+      if (!/^-?\d+(\.\d+)?$/.test(n)) return null;
+      return value;
+    }
+    case "currency":
+      return /\d/.test(value) ? value : null;
+    case "boolean":
+      return /^(yes|true|1)$/i.test(value) ? "Yes" : /^(no|false|0)$/i.test(value) ? "No" : null;
+    case "select":
+      return f.options.includes(value) ? value : null;
+    default:
+      return value;
+  }
+}

@@ -81,6 +81,8 @@ function tagReveals() {
   if (!main) return;
   const sections = [...main.querySelectorAll(":scope > section")].slice(1);
   for (const section of sections) {
+    // Interactive areas (the document workspace) show and hide their own panels: no reveals there.
+    if (section.hasAttribute("data-no-reveal")) continue;
     const container = section.querySelector(".container") ?? section;
     for (const block of container.children) {
       const items = [...block.children].filter((c) => c.matches("article, li, details, .card, [class*='card'], [class*='item'], tr"));

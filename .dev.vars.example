@@ -24,3 +24,8 @@ PUBLIC_ORIGIN="http://localhost:8787"
 
 # Email address magic links are sent from (must be a verified Resend sender)
 MAGIC_LINK_FROM="login@summaverick.com"
+
+# Live document-intelligence demo (local only). Start the service with the same secret:
+#   DOCINT_SHARED_SECRET=... node services/document-intelligence/src/server.ts
+DOCINT_SERVICE_URL="http://127.0.0.1:8790"
+DOCINT_SHARED_SECRET=""

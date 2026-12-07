@@ -27,6 +27,9 @@ export interface Env {
   PERPLEXITY_WIRE?: string;
   UPSC_PUBLISH_TOKEN?: string;
   SESSION_SECRET?: string;
+  /** Local live document demo only (.dev.vars): the presenter-hosted service and its proxy secret. */
+  DOCINT_SERVICE_URL?: string;
+  DOCINT_SHARED_SECRET?: string;
   RESEND_API_KEY?: string;
 }
 

@@ -15,6 +15,7 @@ import { adminRoutes } from "./routes/admin";
 import { researchRoutes } from "./routes/research";
 import { chatRoutes } from "./routes/chat";
 import { contactRoutes } from "./routes/contact";
+import { documentIntelligence } from "./routes/document-intelligence";
 import { runScheduled } from "./scheduled";
 import { RETIRED_ARTICLE_SLUGS } from "./retired-articles";
 
@@ -34,6 +35,7 @@ const PAGES: Record<string, string> = {
   "/research": "/research.html",
   "/ask-summaverick": "/ask-summaverick.html",
   "/learn": "/learn.html",
+  "/document-intelligence": "/document-intelligence.html",
 };
 
 /** Retired paths → their permanent home. The query string is kept, so an old
@@ -138,6 +140,10 @@ export default {
 
     // Health check must not depend on session/app tables (it runs before any
     // migration during bring-up) — answer it directly.
+    if (url.pathname.startsWith("/api/document-intelligence/")) {
+      return documentIntelligence(req, env);
+    }
+
     if (url.pathname === "/api/health" && req.method === "GET") {
       let db = "unknown";
       try {
