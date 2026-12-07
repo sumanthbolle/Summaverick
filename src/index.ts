@@ -38,7 +38,7 @@ const PAGES: Record<string, string> = {
   "/ask-summaverick": "/ask-summaverick.html",
   "/learn": "/learn.html",
   "/document-intelligence": "/document-intelligence.html",
-  "/document-intelligence/app": "/docint-app.html",
+  "/document-intelligence/app": "/docint-app",
 };
 
 /** Retired paths → their permanent home. The query string is kept, so an old
@@ -137,7 +137,7 @@ export default {
       }
       // Client questionnaire and signing pages: /document-intelligence/{q,sign}/<token>.
       if (/^\/document-intelligence\/(q|sign)\/[\w-]{20,100}$/.test(path)) {
-        const page = path.includes("/sign/") ? "/docint-sign.html" : "/docint-q.html";
+        const page = path.includes("/sign/") ? "/docint-sign" : "/docint-q"; // asset path without .html: the .html form redirects and drops the token
         const res = await env.ASSETS.fetch(new Request(new URL(page, url.origin), req));
         const headers = new Headers(res.headers);
         headers.set("referrer-policy", "no-referrer"); // the token never leaves in a Referer

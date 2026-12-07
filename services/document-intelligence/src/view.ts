@@ -34,6 +34,7 @@ function view(s: Session, provider: object, extra: Record<string, unknown> = {})
       provenance: f.provenance,
       note: f.note,
       options: f.options,
+      coverPrinted: !!f.coverPrinted,
       conflict: ev.conflict,
       occurrences: f.occurrences.map((o, i) => ({
         index: i,

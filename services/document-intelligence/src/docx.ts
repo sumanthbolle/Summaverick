@@ -771,4 +771,104 @@ export function fillTemplate(template: Uint8Array, values: Record<string, string
   return zipSync(out, { level: 6 });
 }
 
+/**
+ * Turns {{key}} tokens into native Word content controls (plain-text structured
+ * document tags): tag = field key, title = field label, showing the label as
+ * placeholder text. The result is an ordinary Word template that works outside
+ * Summaverick (Word's Developer tab, document automation tools). Tokens inside
+ * runs with more than one text element are left as tokens and counted.
+ */
+export function toContentControls(template: Uint8Array, labels: Record<string, string>): { bytes: Uint8Array; controls: number; leftAsTokens: number } {
+  const entries = unzipSync(template);
+  const out: Record<string, Uint8Array> = {};
+  let controls = 0;
+  let leftAsTokens = 0;
+  let id = 1000;
+  for (const [name, data] of Object.entries(entries)) {
+    if (!TEXT_PARTS.test(name)) {
+      out[name] = data;
+      continue;
+    }
+    const doc = parseXml(strFromU8(data), name);
+    const ts = Array.from(doc.getElementsByTagNameNS(W_NS, "t")) as Element[];
+    for (const t of ts) {
+      const text = t.textContent ?? "";
+      if (!/\{\{[a-z0-9_.]+\}\}/.test(text)) continue;
+      const run = t.parentNode as Element;
+      const texts = run ? Array.from(run.childNodes).filter((n) => n.nodeType === 1 && (n as Element).localName !== "rPr") : [];
+      if (!run || run.localName !== "r" || texts.length !== 1) {
+        leftAsTokens += (text.match(/\{\{/g) ?? []).length;
+        continue;
+      }
+      const rPr = Array.from(run.childNodes).find((n) => n.nodeType === 1 && (n as Element).localName === "rPr") as Element | undefined;
+      const makeRun = (value: string) => {
+        const r = doc.createElementNS(W_NS, "w:r");
+        if (rPr) r.appendChild(rPr.cloneNode(true));
+        const nt = doc.createElementNS(W_NS, "w:t");
+        nt.setAttributeNS(XML_NS, "xml:space", "preserve");
+        nt.appendChild(doc.createTextNode(value));
+        r.appendChild(nt);
+        return r;
+      };
+      const parent = run.parentNode!;
+      for (const part of text.split(/(\{\{[a-z0-9_.]+\}\})/)) {
+        if (!part) continue;
+        const m = /^\{\{([a-z0-9_.]+)\}\}$/.exec(part);
+        if (!m) {
+          parent.insertBefore(makeRun(part), run);
+          continue;
+        }
+        const key = m[1]!;
+        const label = labels[key] ?? key;
+        const sdt = doc.createElementNS(W_NS, "w:sdt");
+        const pr = doc.createElementNS(W_NS, "w:sdtPr");
+        const el = (tag: string, val?: string) => {
+          const e = doc.createElementNS(W_NS, tag);
+          if (val !== undefined) e.setAttributeNS(W_NS, "w:val", val);
+          return e;
+        };
+        pr.appendChild(el("w:alias", label.slice(0, 64)));
+        pr.appendChild(el("w:tag", key));
+        pr.appendChild(el("w:id", String(id++)));
+        pr.appendChild(el("w:showingPlcHdr"));
+        pr.appendChild(el("w:text"));
+        const content = doc.createElementNS(W_NS, "w:sdtContent");
+        content.appendChild(makeRun(`[${label}]`));
+        sdt.appendChild(pr);
+        sdt.appendChild(content);
+        parent.insertBefore(sdt, run);
+        controls++;
+      }
+      parent.removeChild(run);
+    }
+    out[name] = strToU8(new XMLSerializer().serializeToString(doc));
+  }
+  return { bytes: zipSync(out, { level: 6 }), controls, leftAsTokens };
+}
+
+/** Fills a content-control template by tag (keeps the controls, so the file stays a template-bound document). */
+export function fillContentControls(template: Uint8Array, values: Record<string, string>): Uint8Array {
+  const entries = unzipSync(template);
+  const out: Record<string, Uint8Array> = {};
+  for (const [name, data] of Object.entries(entries)) {
+    if (!TEXT_PARTS.test(name)) {
+      out[name] = data;
+      continue;
+    }
+    const doc = parseXml(strFromU8(data), name);
+    for (const sdt of Array.from(doc.getElementsByTagNameNS(W_NS, "sdt")) as Element[]) {
+      const pr = Array.from(sdt.childNodes).find((n) => n.nodeType === 1 && (n as Element).localName === "sdtPr") as Element | undefined;
+      const tag = pr ? (Array.from(pr.childNodes).find((n) => n.nodeType === 1 && (n as Element).localName === "tag") as Element | undefined) : undefined;
+      const key = tag?.getAttributeNS(W_NS, "val") || tag?.getAttribute("w:val");
+      if (!key || !(key in values)) continue;
+      const ph = Array.from(pr!.childNodes).find((n) => n.nodeType === 1 && (n as Element).localName === "showingPlcHdr");
+      if (ph) pr!.removeChild(ph);
+      const ts = Array.from(sdt.getElementsByTagNameNS(W_NS, "t")) as Element[];
+      ts.forEach((t, i) => setText(t, i === 0 ? values[key]! : ""));
+    }
+    out[name] = strToU8(new XMLSerializer().serializeToString(doc));
+  }
+  return zipSync(out, { level: 6 });
+}
+
 export { DRAFT_TEXT };

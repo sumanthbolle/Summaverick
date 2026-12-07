@@ -18,9 +18,11 @@ import {
   type Edit,
   type RepeatSpec,
   type ValidationReport,
+  toContentControls,
 } from "./docx.ts";
 import { discover, FIELD_TYPES, safeKey, type FieldType, type Occurrence, type ReviewItem } from "./discovery.ts";
 import type { ModelConfig } from "./model.ts";
+import { compareDocuments } from "./compare.ts";
 import { analysePdf, fillPdf, isPdf, pdfAnchorFillable, type PdfEdit } from "./pdf.ts";
 
 export const SESSION_LIMITS = { maxFiles: 5, idleMs: 30 * 60 * 1000, maxAgeMs: 2 * 60 * 60 * 1000 };
@@ -35,7 +37,7 @@ export interface Field {
   group: string;
   required: boolean;
   status: FieldStatus;
-  provenance: "model" | "pattern" | "manual";
+  provenance: "model" | "pattern" | "manual" | "comparison";
   note: string | null;
   options: string[];
   occurrences: Occurrence[];
@@ -206,7 +208,24 @@ export class Session {
             occurrences: s.occurrences,
           });
         }
-        d.analysis = { status: "done", documentType: r.documentType, summary: r.summary, stats: { ...r.stats } };
+        // Learn from completed examples of the same document (Word, no AI): spans that differ are fields.
+        const examples = [...this.documents.values()].filter((x) => x.role === "supporting" && x.format === d.format);
+        let compared = 0;
+        if (examples.length) {
+          const cmp = compareDocuments(d.ir, examples.map((x) => x.ir));
+          const near = (a: Anchor, b: Anchor) => !isSlot(a) && !isSlot(b) && a.blockId === b.blockId && a.start < b.end && b.start < a.end;
+          for (const c of cmp.fields) {
+            const hits = this.fields.filter((f) => f.occurrences.some((o) => o.documentId === d.id && c.occurrences.some((co) => near(o.anchor, co.anchor))));
+            if (hits.length) {
+              for (const h of hits) h.note = [h.note, `Confirmed by the examples: ${c.observedValues.slice(0, 3).map((v) => `“${v.slice(0, 30)}”`).join(" / ")}.`].filter(Boolean).join(" ");
+              continue;
+            }
+            compared++;
+            this.fields.push({ id: `f_${randomBytes(5).toString("hex")}`, key: this.uniqueKey(c.key), label: c.label, type: c.type, group: c.group, required: true, status: "needs_review", provenance: "comparison", note: c.note, options: [], occurrences: c.occurrences.map((o) => ({ ...o, documentId: d.id })) });
+          }
+          this.reviewItems.push(...cmp.review.map((r) => ({ ...r, documentId: d.id })));
+        }
+        d.analysis = { status: "done", documentType: r.documentType, summary: r.summary, stats: { ...r.stats, comparedExamples: examples.length, comparisonFields: compared } };
       } catch (e) {
         failures++;
         d.analysis = { status: "error", error: e instanceof Error && "code" in e ? e.message : "Analysis failed." };
@@ -344,6 +363,21 @@ export class Session {
         case "delete_field": {
           this.fields = this.fields.filter((x) => x.id !== op.fieldId);
           for (const g of this.repeats) g.fieldIds = g.fieldIds.filter((id) => id !== op.fieldId);
+          break;
+        }
+        case "set_role": {
+          // "supporting" = a completed example used only for comparison; it is never filled.
+          const d = this.documents.get(op.documentId);
+          if (!d) throw new DocError("not_found", "No such document.");
+          if (op.role !== "template" && op.role !== "supporting") throw new DocError("bad_role", "Unknown role.");
+          if (op.role === "supporting" && ![...this.documents.values()].some((x) => x.id !== d.id && x.role === "template")) throw new DocError("bad_role", "Keep at least one document as the template source.");
+          d.role = op.role;
+          if (d.role === "supporting") {
+            for (const f of this.fields) f.occurrences = f.occurrences.filter((o) => o.documentId !== d.id);
+            this.fields = this.fields.filter((f) => f.occurrences.length);
+            this.reviewItems = this.reviewItems.filter((r) => r.documentId !== d.id);
+          }
+          d.analysis = d.role === "supporting" ? { status: "done", documentType: "Completed example" } : { status: "pending" };
           break;
         }
         case "make_repeat": {
@@ -497,6 +531,9 @@ export class Session {
       }));
       const r = renderDocx(d.bytes, d.fileName, d.ir, edits, { draftMarker: false, stripMetadata: true, repeats: reps });
       files[`templates/${d.fileName.replace(/\.docx$/i, "")}.template.docx`] = r.bytes;
+      // The same template with native Word content controls (tag = field key), for use in Word itself.
+      const labels = Object.fromEntries([...fields.map((f) => [f.key, f.label]), ...repeats.flatMap((g) => g.fieldKeys.map((k) => [`${g.key}.${k}`, `${g.label}: ${fields.find((f) => f.key === k)?.label ?? k}`]))]);
+      files[`templates/${d.fileName.replace(/\.docx$/i, "")}.word-controls.docx`] = toContentControls(r.bytes, labels).bytes;
       // Residual scan: example values the template still contains somewhere else.
       const texts = allPartTexts(r.bytes);
       for (const f of fields) {
@@ -793,6 +830,7 @@ export type Op =
   | { op: "merge"; fieldId: string; intoFieldId: string }
   | { op: "delete_field"; fieldId: string }
   | { op: "make_repeat"; documentId: string; blockId: string; label?: string }
+  | { op: "set_role"; documentId: string; role: "template" | "supporting" }
   | { op: "update_repeat"; repeatId: string; label?: string }
   | { op: "remove_repeat"; repeatId: string };
 

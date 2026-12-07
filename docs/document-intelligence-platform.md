@@ -3,6 +3,22 @@
 Goal: sell Document Intelligence as a web product on summaverick.com for corporate
 secretarial firms (first lead: share transfers). Builds on the local demo (PR #71).
 
+## Architecture revision (2026-12-07, later): adaptive document engine
+
+The owner adopted a "document compiler with intelligence" architecture:
+native parsing first, deterministic candidate discovery, small specialised
+models only where needed, deterministic generation.
+
+| Topic | Decision |
+|---|---|
+| Backend | Hybrid. Keep the TypeScript compiler core (OOXML/PDF parsing, anchors, renderer, validator). Add a Python sidecar only for GLiNER, OCR (Tesseract / PP-OCR), Docling/Granite and LibreOffice when those phases start. |
+| Models | Self-hosted model server the owner controls (Mac mini for the pilot, Linux GPU later), reached from the Worker through an authenticated tunnel. Workers AI is no longer the default. Semantic baseline Gemma 4 E4B; challengers Gemma E2B / Qwen 4B; 26B only as escalation. |
+| Field discovery levels | 1 explicit placeholders/blanks/form fields (done) · 2 typed patterns (dates, SGD, email, UEN, NRIC, share quantities) · 3 GLiNER entities (sidecar) · 4 learn from 2+ completed examples (structural diff). LLM receives candidates with context, not whole documents. |
+| Template output | Anchored OOXML (done); add native Word content controls so templates work in Word outside Summaverick. |
+| Evaluation | Summaverick DocBench: synthetic/authorised documents, held-out template families, precision/recall of variable spans, static-content preservation 100%. |
+
+Earlier decisions below still apply except where this table changes them.
+
 ## Decisions (2026-12-07)
 
 | Topic | Decision |
@@ -35,3 +51,16 @@ secretarial firms (first lead: share transfers). Builds on the local demo (PR #7
 - Filing with ACRA BizFile+ or IRAS e-Stamping (needs Singpass/Corppass; the product prepares documents and data only).
 - Qualified/digital (certificate-based) signatures; the signature is a simple electronic signature with an audit trail.
 - Legacy `.doc` input (save as `.docx`), scanned PDFs (no OCR).
+
+## Runbook: self-hosted model server (pilot on a Mac mini)
+
+Nothing here is applied automatically; each step needs the owner's Cloudflare account.
+
+1. On the model machine: install Ollama, `ollama pull gemma4:e4b` (and any escalation model). Ollama stays bound to 127.0.0.1.
+2. `cloudflared tunnel create docint-models` and route a hostname (e.g. `models.summaverick.com`) to `http://127.0.0.1:11434`.
+3. Cloudflare Zero Trust → Access → Application for that hostname, policy "Service Auth" only. Create a service token.
+4. Worker secrets: `wrangler secret put DOCINT_MODEL_URL` (https://models.summaverick.com), `DOCINT_MODEL_ACCESS_ID`, `DOCINT_MODEL_ACCESS_SECRET`; optional `DOCINT_MODEL` (default gemma4:e4b); `DOCINT_DATA_KEY` (`openssl rand -base64 32`, kept in a password manager: losing it makes stored files unreadable).
+5. `pnpm migrate:remote` applies `0007_docint.sql`.
+6. Check: `/document-intelligence/app` → sign in → new template → analyse. If the tunnel or model is down, analysis says so; nothing falls back to another provider.
+
+Without `DOCINT_MODEL_URL` the Worker uses Workers AI if the `AI` binding exists, else analysis is unavailable (deterministic placeholders, patterns and example comparison still need a model run today; a model-free analysis mode is a follow-up).

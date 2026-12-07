@@ -525,3 +525,72 @@ describe("PDF filling", () => {
     await expect(s.generate(a.version, { [a.fields[0]!.key]: "Bartholomew Montgomery-Fitzwilliam Holdings Pte. Ltd." })).rejects.toThrow(/does not fit/);
   });
 });
+
+describe("learning from completed examples (no AI)", () => {
+  const variant = mutate(A, (e) => {
+    const xml = strFromU8(e["word/document.xml"]!)
+      .replace("Mira Okonkwo-Hale", "Jonas Ebbe")
+      .replace("SGD 48,750.00", "SGD 120,000.00")
+      .replace("14 February 2026", "2 March 2027");
+    e["word/document.xml"] = strToU8(xml);
+  });
+
+  it("turns what differs between two completed copies into fields, keeping fixed wording fixed", async () => {
+    const { compareDocuments } = await import("../services/document-intelligence/src/compare.ts");
+    const base = analyseDocx(A, "A.docx", "a");
+    const ex = analyseDocx(variant, "A2.docx", "b");
+    const r = compareDocuments(base, [ex]);
+    const texts = r.fields.map((f) => (f.occurrences[0]!.anchor as { expectedText: string }).expectedText);
+    expect(texts).toEqual(expect.arrayContaining(["14 February 2026"]));
+    expect(texts.some((t) => t.includes("Okonkwo") || t.includes("Mira"))).toBe(true);
+    expect(texts.some((t) => t.includes("48,750"))).toBe(true);
+    expect(r.fields.find((f) => (f.occurrences[0]!.anchor as { expectedText: string }).expectedText === "14 February 2026")!.type).toBe("date");
+    // Nothing that is identical in both is proposed.
+    expect(texts.some((t) => /RESOLVED|director|Company/.test(t))).toBe(false);
+    expect(r.fields.every((f) => f.provenance === "comparison")).toBe(true);
+  });
+
+  it("uses examples during analysis and never fills an example", async () => {
+    const s = new Session();
+    const d = await s.addDocument("A.docx", A, "template");
+    const ex = await s.addDocument("A2.docx", variant, "template");
+    s.applyOps(s.version, [{ op: "set_role", documentId: ex.id, role: "supporting" }]);
+    expect(ex.role).toBe("supporting");
+    expect(() => s.applyOps(s.version, [{ op: "set_role", documentId: d.id, role: "supporting" }])).toThrow(/at least one/);
+  });
+});
+
+describe("typed pattern candidates", () => {
+  it("finds dates, amounts, identifiers and share quantities, not statutory periods", async () => {
+    const { typedCandidates } = await import("../services/document-intelligence/src/discovery.ts");
+    const c = typedCandidates(analyseDocx(A, "A.docx", "a"));
+    const kinds = Object.fromEntries(c.map((x) => [x.text, x.kind]));
+    expect(kinds["201904417K"]).toBe("uen");
+    expect(kinds["14 February 2026"]).toBe("date");
+    expect(kinds["SGD 48,750.00"]).toBe("amount");
+    expect(kinds["1,250"]).toBe("share_quantity");
+    expect(c.some((x) => x.text === "14")).toBe(false);
+  });
+});
+
+describe("Word content controls", () => {
+  it("exports native content controls tagged with field keys, fillable by tag", async () => {
+    const { toContentControls, fillContentControls } = await import("../services/document-intelligence/src/docx.ts");
+    const s = new Session();
+    const d = await s.addDocument("A.docx", A, "template");
+    d.analysis = { status: "done" };
+    const res = block(d.ir, "RESOLVED THAT the transfer");
+    const i = res.text.indexOf("Mira Okonkwo-Hale");
+    s.applyOps(s.version, [{ op: "add_field", documentId: d.id, blockId: res.id, start: i, end: i + 17, label: "Transferor" }]);
+    s.applyOps(s.version, s.fields.map((f) => ({ op: "update", fieldId: f.id, status: "confirmed" })));
+    const a = s.approve();
+    const files = unzipSync(a.templateBundle.bytes);
+    const ctl = files["templates/A.word-controls.docx"]!;
+    const xml = strFromU8(unzipSync(ctl)["word/document.xml"]!);
+    expect(xml).toMatch(/<w:sdt>.*<w:tag w:val="transferor"\/>/s);
+    expect(xml).not.toContain("{{transferor}}");
+    const filled = fillContentControls(ctl, { transferor: "Jonas Ebbe" });
+    expect(block(analyseDocx(filled, "f.docx", "f"), "RESOLVED THAT the transfer").text).toContain("from Jonas Ebbe to");
+    expect(toContentControls(files["templates/A.template.docx"]!, {}).controls).toBe(1);
+  });
+});

@@ -20,6 +20,7 @@ Every suggestion must reference an exact supplied block id and a verbatim substr
 Do not invent data, locations, legal requirements, identities, clause wording, signatures, values or options. Unknown values are null.
 Separate parties with different roles even when their values are equal (for example the transferor and the transferee). Use the same proposedKey for every occurrence of the same value in the same role.
 If something is ambiguous, set status to needs_review and say why in "note". Suggest conditional clauses or repeating rows only as review items in "conditionalCandidates" / "repeatingCandidates"; never rewrite wording.
+A block may list "candidates": spans that rules matched as dates, amounts, identifiers, emails or share quantities. They are hints, not answers: keep those that change per transaction, ignore fixed references (statutory periods, section numbers), and still report variables the rules missed.
 Return only JSON that matches the schema.`;
 
 const evidenceSchema = {
@@ -96,7 +97,7 @@ export interface FieldSuggestion {
   group: string;
   observedValues: string[];
   required: boolean;
-  provenance: "model" | "pattern";
+  provenance: "model" | "pattern" | "comparison";
   note: string | null;
   occurrences: Occurrence[];
 }
@@ -104,8 +105,11 @@ export interface FieldSuggestion {
 export interface ReviewItem {
   documentId: string;
   blockId: string;
-  kind: "conditional" | "repeating" | "overlap" | "dropped_evidence" | "possible_occurrence" | "signature";
+  kind: "conditional" | "repeating" | "overlap" | "dropped_evidence" | "possible_occurrence" | "signature" | "candidate";
   reason: string;
+  /** candidate: suggested label and type for a rule-matched span the model did not adopt. */
+  suggestedLabel?: string;
+  suggestedType?: FieldType;
   /** possible_occurrence: the field it may belong to and the exact place. */
   fieldKey?: string;
   anchor?: Anchor;
@@ -116,7 +120,7 @@ export interface DiscoveryResult {
   summary: string;
   fields: FieldSuggestion[];
   reviewItems: ReviewItem[];
-  stats: { chunks: number; modelMs: number; proposed: number; validEvidence: number; droppedEvidence: number; patternAdded: number; attempts: number };
+  stats: { chunks: number; modelMs: number; proposed: number; validEvidence: number; droppedEvidence: number; patternAdded: number; attempts: number; ruleCandidates?: number; candidatesOffered?: number };
 }
 
 /** Role-safe keys: lower-case dotted words. */
@@ -160,15 +164,60 @@ export function chunkBlocks(blocks: Block[], maxChars = 9000): Block[][] {
 }
 
 /** The data message: structured blocks, nothing else. */
-export function blocksMessage(ir: DocumentIR, chunk: Block[], index: number, total: number): string {
+export function blocksMessage(ir: DocumentIR, chunk: Block[], index: number, total: number, cands: Candidate[] = []): string {
+  const byBlock = new Map<string, Candidate[]>();
+  for (const c of cands) byBlock.set(c.blockId, [...(byBlock.get(c.blockId) ?? []), c]);
   return JSON.stringify({
     document: { fileName: ir.fileName.replace(/[^\w .-]/g, "_").slice(0, 80), part: `${index + 1} of ${total}` },
-    blocks: chunk.map((b) =>
-      b.kind === "blank_slot"
-        ? { id: b.id, kind: "blank_slot", label: b.label ?? "" }
-        : { id: b.id, kind: b.kind, ...(b.table ? { table: `${b.table.t}.${b.table.r}.${b.table.c}` } : {}), ...(b.heading ? { heading: true } : {}), text: b.text },
-    ),
+    blocks: chunk.map((b) => {
+      if (b.kind === "blank_slot") return { id: b.id, kind: "blank_slot", label: b.label ?? "" };
+      const c = byBlock.get(b.id);
+      return { id: b.id, kind: b.kind, ...(b.table ? { table: `${b.table.t}.${b.table.r}.${b.table.c}` } : {}), ...(b.heading ? { heading: true } : {}), text: b.text, ...(c ? { candidates: c.map((x) => ({ text: x.text, kind: x.kind })) } : {}) };
+    }),
   });
+}
+
+// ---- Level 2: typed pattern candidates (deterministic) ----------------------
+
+export interface Candidate {
+  blockId: string;
+  start: number;
+  end: number;
+  text: string;
+  kind: "date" | "amount" | "email" | "uen" | "nric_fin" | "phone" | "share_quantity";
+  type: FieldType;
+  label: string;
+}
+
+const MONTH = "(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)";
+const CANDIDATE_RULES: { kind: Candidate["kind"]; type: FieldType; label: string; re: RegExp }[] = [
+  { kind: "date", type: "date", label: "Date", re: new RegExp(`\\b\\d{1,2}(?:st|nd|rd|th)?(?: day of)? ${MONTH},? \\d{4}\\b|\\b${MONTH} \\d{1,2},? \\d{4}\\b|\\b\\d{1,2}[/.-]\\d{1,2}[/.-]\\d{4}\\b|\\b\\d{4}-\\d{2}-\\d{2}\\b`, "g") },
+  { kind: "amount", type: "currency", label: "Amount", re: /(?:\b(?:SGD|USD|EUR|GBP|HKD|MYR|RM|AUD|CNY|RMB)\s?|(?:S\$|US\$|A\$|HK\$|\$|£|€|¥)\s?)\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?\b/g },
+  { kind: "email", type: "text", label: "Email address", re: /\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b/g },
+  { kind: "uen", type: "text", label: "UEN / registration number", re: /\b(?:\d{8}[A-Z]|(?:18|19|20)\d{7}[A-Z]|[TSR]\d{2}[A-Z]{2}\d{4}[A-Z])\b/g },
+  { kind: "nric_fin", type: "text", label: "NRIC / FIN", re: /\b[STFGM]\d{7}[A-Z]\b/g },
+  { kind: "phone", type: "text", label: "Phone number", re: /(?:\+65[\s-]?)\b[689]\d{3}[\s-]?\d{4}\b|\b[689]\d{3}[\s-]\d{4}\b/g },
+  { kind: "share_quantity", type: "integer", label: "Number of shares", re: /\b\d{1,3}(?:,\d{3})+(?=\s+(?:fully paid\s+)?(?:ordinary|preference|redeemable)?\s*shares\b)|\b\d+(?=\s+(?:fully paid\s+)?(?:ordinary|preference|redeemable)\s+shares\b)/gi },
+];
+
+/** Spans that look like dates, amounts, identifiers, emails, phones or share quantities. Hints only. */
+export function typedCandidates(ir: DocumentIR): Candidate[] {
+  const out: Candidate[] = [];
+  for (const b of ir.blocks) {
+    if (b.kind === "blank_slot" || !b.text.trim()) continue;
+    const taken: [number, number][] = [];
+    for (const rule of CANDIDATE_RULES) {
+      rule.re.lastIndex = 0;
+      for (const m of b.text.matchAll(rule.re)) {
+        const start = m.index!;
+        const end = start + m[0].length;
+        if (taken.some(([a, z]) => start < z && a < end)) continue; // first rule wins (dates before amounts…)
+        taken.push([start, end]);
+        out.push({ blockId: b.id, start, end, text: m[0], kind: rule.kind, type: rule.type, label: rule.label });
+      }
+    }
+  }
+  return out.slice(0, 400);
 }
 
 // [Name], {{name}}, «name», <<name>>, ____ and standalone xx / XX (common in corporate secretarial drafts).
@@ -334,6 +383,7 @@ export type StageCallback = (stage: "candidate_discovery" | "semantic_mapping", 
 /** Runs discovery on one document with the real model. */
 export async function discover(ir: DocumentIR, cfg: ModelConfig, onStage: StageCallback = () => {}, signal?: AbortSignal): Promise<DiscoveryResult> {
   const review: ReviewItem[] = [];
+  const cands = typedCandidates(ir);
   const candidates = ir.blocks.filter((b) => b.kind === "blank_slot" || b.text.trim().length > 0);
   const chunks = chunkBlocks(candidates);
   let documentType = "document";
@@ -346,7 +396,8 @@ export async function discover(ir: DocumentIR, cfg: ModelConfig, onStage: StageC
   const all: FieldSuggestion[] = [];
   for (let i = 0; i < chunks.length; i++) {
     onStage("candidate_discovery", `Reading part ${i + 1} of ${chunks.length}`);
-    const { value, ms, attempts: a } = await chatJson<RawResult>(cfg, SYSTEM_PROMPT, blocksMessage(ir, chunks[i]!, i, chunks.length), DISCOVERY_SCHEMA, { signal });
+    const ids = new Set(chunks[i]!.map((b) => b.id));
+    const { value, ms, attempts: a } = await chatJson<RawResult>(cfg, SYSTEM_PROMPT, blocksMessage(ir, chunks[i]!, i, chunks.length, cands.filter((c) => ids.has(c.blockId))), DISCOVERY_SCHEMA, { signal });
     modelMs += ms;
     attempts += a;
     proposed += value.fields?.length ?? 0;
@@ -370,7 +421,21 @@ export async function discover(ir: DocumentIR, cfg: ModelConfig, onStage: StageC
   const fields = [...all, ...pattern];
   overlapReview(fields, review);
   possibleOccurrences(ir, fields, review);
-  return { documentType, summary, fields, reviewItems: review, stats: { chunks: chunks.length, modelMs, proposed, validEvidence: valid, droppedEvidence: dropped, patternAdded: pattern.length, attempts } };
+  const offered = candidateReview(ir, fields, cands, review);
+  return { documentType, summary, fields, reviewItems: review, stats: { chunks: chunks.length, modelMs, proposed, validEvidence: valid, droppedEvidence: dropped, patternAdded: pattern.length, ruleCandidates: cands.length, candidatesOffered: offered, attempts } };
+}
+
+/** Rule-matched spans that no field covers are offered to the reviewer, never added automatically. */
+export function candidateReview(ir: DocumentIR, fields: FieldSuggestion[], cands: Candidate[], review: ReviewItem[]): number {
+  let n = 0;
+  for (const c of cands) {
+    const anchor = { blockId: c.blockId, start: c.start, end: c.end, expectedText: c.text };
+    if (fields.some((f) => f.occurrences.some((o) => o.documentId === ir.documentId && overlaps(o.anchor, anchor)))) continue;
+    if (review.some((r) => r.anchor && "blockId" in r.anchor && r.anchor.blockId === c.blockId && overlaps(r.anchor, anchor))) continue;
+    review.push({ documentId: ir.documentId, blockId: c.blockId, kind: "candidate", reason: `"${c.text.slice(0, 40)}" looks like ${c.label.toLowerCase()}. Add it as a field if it changes from one document to the next.`, anchor, suggestedLabel: c.label, suggestedType: c.type });
+    n++;
+  }
+  return n;
 }
 
 /**

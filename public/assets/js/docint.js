@@ -6,7 +6,11 @@
  * textContent, never as HTML. Nothing is kept in localStorage or sent anywhere
  * else; Clear session deletes everything on the server and resets the page.
  */
-const API = "/api/document-intelligence";
+import { buildForm, el, groupName, isPlaceholder } from "./docint-form.js";
+
+// The demo page talks to the local proxy; the hosted app sets window.DOCINT_CONFIG before loading this file.
+const CFG = Object.assign({ api: "/api/document-intelligence", collection: "sessions", hosted: false, onApproved: null }, window.DOCINT_CONFIG || {});
+let API = CFG.api;
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
@@ -40,18 +44,6 @@ const state = {
   selection: null,
 };
 
-function el(tag, attrs = {}, ...kids) {
-  const n = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (v === undefined || v === null || v === false) continue;
-    if (k === "class") n.className = v;
-    else if (k === "text") n.textContent = v;
-    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
-    else n.setAttribute(k, v === true ? "" : v);
-  }
-  for (const k of kids.flat()) if (k !== null && k !== undefined) n.append(k);
-  return n;
-}
 
 async function call(path, opts = {}) {
   const res = await fetch(API + path, { credentials: "same-origin", ...opts });
@@ -66,7 +58,7 @@ async function call(path, opts = {}) {
   return body;
 }
 
-const sess = (p = "") => `/sessions/${encodeURIComponent(state.sessionId)}${p}`;
+const sess = (p = "") => `/${CFG.collection}/${encodeURIComponent(state.sessionId)}${p}`;
 
 function notice(sel, text, kind = "") {
   const n = $(sel);
@@ -92,7 +84,9 @@ function setStep(step) {
 
 async function ensureSession() {
   if (state.sessionId) return;
-  const v = await call("/sessions", { method: "POST" });
+  const v = CFG.hosted
+    ? await call("/drafts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: CFG.draftName?.() || "Untitled template" }) })
+    : await call("/sessions", { method: "POST" });
   state.sessionId = v.sessionId;
   apply(v);
 }
@@ -106,6 +100,7 @@ function providerLine(p) {
 
 function setProvider(text, online) {
   const prov = $("[data-provider]");
+  if (!prov) return; // the hosted app has no status line
   prov.textContent = text;
   prov.hidden = !text;
   prov.dataset.online = String(online);
@@ -116,8 +111,11 @@ function apply(v) {
   setProvider(providerLine(v.provider), !!(v.provider?.online && v.provider?.installed));
   renderFiles();
   renderMap();
-  renderPopulate();
-  renderExport();
+  // The hosted builder has no populate/export steps (jobs do that).
+  if (!CFG.hosted) {
+    renderPopulate();
+    renderExport();
+  }
 }
 
 // ------------------------------------------------------------ step 1
@@ -129,8 +127,9 @@ function renderFiles() {
   for (const d of docs) {
     const role = el(
       "select",
-      { "aria-label": `Role of ${d.fileName}`, disabled: true },
+      { "aria-label": `Role of ${d.fileName}`, disabled: docs.length < 2 || state.busy, onchange: (e) => mapping([{ op: "set_role", documentId: d.id, role: e.target.value }]) },
       el("option", { value: "template", text: "Template source", selected: d.role === "template" }),
+      el("option", { value: "supporting", text: "Completed example (compare)", selected: d.role === "supporting" }),
     );
     list.append(
       el(
@@ -146,6 +145,8 @@ function renderFiles() {
     );
   }
   $("[data-analyse]").disabled = !docs.length || state.busy;
+  const hint = $("[data-compare-hint]");
+  if (hint) hint.hidden = docs.length < 2;
 }
 
 async function upload(files) {
@@ -199,7 +200,16 @@ async function analyse() {
   setStep("map");
   const stageBox = $("[data-stage]");
   try {
-    const { jobId } = await call(sess("/analyse"), { method: "POST" });
+    // Hosted: the request returns when analysis is done; show elapsed time meanwhile.
+    const started = Date.now();
+    const tick = setInterval(() => renderStage(stageBox, { stage: "candidate_discovery", detail: "Reading the documents and finding the fields that change", done: false, elapsedMs: Date.now() - started }), 500);
+    const r = await call(sess("/analyse"), { method: "POST" }).finally(() => clearInterval(tick));
+    const { jobId } = r;
+    if (r.view) {
+      renderStage(stageBox, { ...r.job, done: true, elapsedMs: Date.now() - started });
+      apply(r.view);
+      return;
+    }
     for (;;) {
       const job = await call(sess(`/jobs/${jobId}`));
       renderStage(stageBox, job);
@@ -238,6 +248,16 @@ function occurrencesIn(docId) {
 }
 
 function renderBlock(b, marks) {
+  const node = renderBlockInner(b, marks);
+  // Example rows of a list are removed from generated documents: show that in the preview.
+  if ((state.view?.repeats ?? []).some((g) => g.dropBlockIds.includes(b.id))) {
+    node.dataset.dropped = "true";
+    node.title = "Example row: removed from generated documents (the list row repeats instead)";
+  }
+  return node;
+}
+
+function renderBlockInner(b, marks) {
   if (b.kind === "blank_slot") {
     const m = marks.find((x) => x.occ.blankSlotId === b.id);
     const slot = el("span", { class: "docint-slot", "data-block": b.id, "data-status": m?.field.status ?? "unmapped", text: m ? m.field.label : `Blank: ${b.label || "value"}` });
@@ -437,14 +457,71 @@ function fieldCard(f) {
     el("div", { class: "docint-field-grid" }, el("label", {}, "Key", key), el("label", {}, "Type", type), el("label", {}, "Group", group), required),
     options,
     occ,
+    ...fieldExtras(f),
     el("div", { class: "docint-field-actions" }, statusBtn("confirmed", "Confirm"), statusBtn("fixed", "Fixed wording"), statusBtn("not_applicable", "Not applicable"), statusBtn("needs_review", "Review later"), merge),
   );
+}
+
+// Lists: a table row that repeats once per entry (directors, transferors).
+function renderLists() {
+  const box = $("[data-lists]");
+  if (!box) return;
+  const lists = state.view?.repeats ?? [];
+  box.replaceChildren();
+  if (!lists.length) return;
+  const label = (id) => state.view.fields.find((f) => f.id === id)?.label;
+  box.append(
+    el("h3", { class: "docint-h", text: `Lists (${lists.length})` }),
+    el(
+      "ul",
+      { class: "docint-lists" },
+      lists.map((g) =>
+        el(
+          "li",
+          {},
+          el("input", { class: "docint-input", value: g.label, "aria-label": "List name", onchange: (e) => mapping([{ op: "update_repeat", repeatId: g.id, label: e.target.value }]) }),
+          el("p", { class: "docint-muted", text: `One table row per entry: ${g.fieldIds.map(label).filter(Boolean).join(", ")}.${g.dropBlockIds.length ? " Example rows from the original are removed." : ""}` }),
+          el("button", { type: "button", class: "text-link", text: "Stop repeating", onclick: () => mapping([{ op: "remove_repeat", repeatId: g.id }]) }),
+        ),
+      ),
+    ),
+  );
+}
+
+// Printed text a PDF field would cover: only placeholders are covered unless the reviewer says so.
+const PDF_PLACEHOLDER = /^(\s*|[_.·…\-–—\s]{2,}|[xX]{2,12}|(?:DD|dd)[ ./-]?(?:MM|mm)[ ./-]?(?:YYYY|yyyy|YY|yy)|\[[^\]]{1,60}\]|\{\{[^}]{1,60}\}\}|<<[^>]{1,60}>>|«[^»]{1,60}»)$/;
+
+function fieldExtras(f) {
+  const docs = state.view.documents;
+  const out = [];
+  const inList = (state.view.repeats ?? []).find((g) => g.fieldIds.includes(f.id));
+  const tableOcc = f.occurrences.find((o) => {
+    const d = docs.find((x) => x.id === o.documentId);
+    const b = d?.format === "docx" ? d.blocks.find((x) => x.id === (o.blockId ?? o.blankSlotId)) : null;
+    return !!b?.table;
+  });
+  if (inList) out.push(el("p", { class: "docint-muted", text: `Column of the list “${inList.label}”.` }));
+  else if (tableOcc && f.occurrences.length === 1)
+    out.push(el("button", { type: "button", class: "text-link", text: "Repeat its table row as a list", onclick: () => mapping([{ op: "make_repeat", documentId: tableOcc.documentId, blockId: tableOcc.blockId ?? tableOcc.blankSlotId }]) }));
+  const printed = f.occurrences.some((o) => docs.find((d) => d.id === o.documentId)?.format === "pdf" && o.text !== undefined && !PDF_PLACEHOLDER.test(o.text));
+  if (printed)
+    out.push(
+      el(
+        "label",
+        { class: "docint-check docint-cover" },
+        el("input", { type: "checkbox", checked: !!f.coverPrinted, onchange: (e) => update(f, { coverPrinted: e.target.checked }) }),
+        "This printed text is only a placeholder: write over it in the PDF. (The covered words stay hidden inside the file, so never use this for real client details.)",
+      ),
+    );
+  return out;
 }
 
 function renderReview() {
   const box = $("[data-review]");
   box.replaceChildren();
-  const items = (state.view?.reviewItems ?? []).filter((r) => r.kind !== "possible_occurrence" || (r.fieldId && state.view.fields.some((f) => f.id === r.fieldId)));
+  // A suggestion disappears once a field covers its place.
+  const covered = (r) => r.anchor && state.view.fields.some((f) => f.occurrences.some((o) => o.documentId === r.documentId && o.blockId === r.anchor.blockId && o.start < r.anchor.end && r.anchor.start < o.end));
+  const items = (state.view?.reviewItems ?? []).filter((r) => !covered(r) && (r.kind !== "possible_occurrence" || (r.fieldId && state.view.fields.some((f) => f.id === r.fieldId))));
   if (!items.length) return;
   const docName = (id) => state.view.documents.find((d) => d.id === id)?.fileName ?? "";
   box.append(
@@ -458,7 +535,9 @@ function renderReview() {
           { "data-kind": r.kind },
           el("p", { text: r.reason }),
           el("span", { class: "docint-muted", text: docName(r.documentId) }),
-          r.kind === "possible_occurrence" && r.anchor
+          r.kind === "candidate" && r.anchor
+            ? el("button", { type: "button", class: "text-link", text: "Add as field", onclick: () => mapping([{ op: "add_field", documentId: r.documentId, blockId: r.anchor.blockId, start: r.anchor.start, end: r.anchor.end, label: r.suggestedLabel, type: r.suggestedType }]) })
+            : r.kind === "possible_occurrence" && r.anchor
             ? el("button", { type: "button", class: "text-link", text: "Add to field", onclick: () => mapping([{ op: "add_occurrence", fieldId: r.fieldId, documentId: r.documentId, blockId: r.anchor.blockId, start: r.anchor.start, end: r.anchor.end }]) })
             : el("button", { type: "button", class: "text-link", text: "Show", onclick: () => { state.activeDoc = r.documentId; renderMap(); $(`[data-preview] [data-block="${CSS.escape(r.blockId)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }); } }),
         ),
@@ -492,6 +571,7 @@ function renderMap() {
   const fl = $("[data-fieldlist]");
   const fields = [...v.fields].sort((a, b) => (a.group || "").localeCompare(b.group || ""));
   fl.replaceChildren(...fields.map(fieldCard));
+  renderLists();
   const counts = { confirmed: 0, needs_review: 0 };
   for (const f of v.fields) counts[f.status] = (counts[f.status] ?? 0) + 1;
   $("[data-field-count]").textContent = v.fields.length ? `${v.fields.length} · ${counts.confirmed} confirmed · ${counts.needs_review} to review` : "";
@@ -500,77 +580,13 @@ function renderMap() {
   const problems = $("[data-problems]");
   problems.replaceChildren(...(v.approvalProblems ?? []).map((p) => el("li", { text: p })));
   $("[data-approve]").disabled = !!(v.approvalProblems ?? []).length || !v.fields.length;
-  $("[data-approve]").textContent = v.approved ? "Template approved" : "Approve template";
+  $("[data-approve]").textContent = CFG.hosted ? "Approve and save to library" : v.approved ? "Template approved" : "Approve template";
 }
 
 // ------------------------------------------------------------ step 3
 
-// Singapore identifier checks (ACRA UEN, NRIC/FIN with check letter). Advisory: shown under the field, never blocking.
-function sgKind(f) {
-  const t = `${f.key} ${f.label}`.toLowerCase();
-  if (/\buen\b|_uen\b|\buen_|registration.?n(o|umber)/.test(t)) return "uen";
-  if (/nric|\bfin\b|_fin\b|\bfin_/.test(t)) return "nric";
-  return null;
-}
-function nricValid(v) {
-  const m = /^([STFGM])(\d{7})([A-Z])$/.exec(v);
-  if (!m) return false;
-  const w = [2, 7, 6, 5, 4, 3, 2];
-  let sum = [...m[2]].reduce((acc, d, i) => acc + Number(d) * w[i], 0);
-  if (m[1] === "T" || m[1] === "G") sum += 4;
-  if (m[1] === "M") sum += 3;
-  const table = m[1] === "S" || m[1] === "T" ? "JZIHGFEDCBA" : m[1] === "M" ? "KLJNPQRTUWX" : "XWUTRQPNMLK";
-  return table[m[1] === "M" ? 10 - (sum % 11) : sum % 11] === m[3];
-}
-function sgCheck(kind, raw) {
-  const v = String(raw || "").trim().toUpperCase();
-  if (!v || isPlaceholder(v)) return "";
-  if (kind === "uen") return /^\d{8}[A-Z]$|^(18|19|20)\d{7}[A-Z]$|^[TSR]\d{2}[A-Z]{2}\d{4}[A-Z]$/.test(v) ? "" : "Does not look like a Singapore UEN (e.g. 201912345K or 53312345D).";
-  if (kind === "nric") return nricValid(v) ? "" : /^[STFGM]\d{7}[A-Z]$/.test(v) ? "NRIC/FIN check letter does not match." : "Does not look like an NRIC/FIN (e.g. S1234567D).";
-  return "";
-}
-
-function inputFor(f) {
-  const id = `v_${f.key}`;
-  const placeholder = { currency: "e.g. SGD 1,200.00", integer: "e.g. 1,000", decimal: "e.g. 12.5" }[f.type];
-  const common = { id, name: f.key, "data-key": f.key, "data-type": f.type, placeholder, required: f.required, oninput: onValue, onchange: onValue };
-  let input;
-  if (f.type === "multiline") input = el("textarea", { ...common, rows: 3, class: "docint-input" });
-  else if (f.type === "date") input = el("input", { ...common, type: "date", class: "docint-input" });
-  else if (f.type === "integer") input = el("input", { ...common, inputmode: "numeric", pattern: "-?[0-9,]+", class: "docint-input" });
-  else if (f.type === "decimal") input = el("input", { ...common, inputmode: "decimal", class: "docint-input" });
-  else if (f.type === "boolean") input = el("select", { ...common, class: "docint-input" }, el("option", { value: "", text: "—" }), el("option", { value: "Yes", text: "Yes" }), el("option", { value: "No", text: "No" }));
-  else if (f.type === "select") input = el("select", { ...common, class: "docint-input" }, el("option", { value: "", text: "—" }), f.options.map((o) => el("option", { value: o, text: o })));
-  else input = el("input", { ...common, type: "text", class: "docint-input" });
-  input.value = state.values[f.key] ?? "";
-  const kind = sgKind(f);
-  const hint = kind ? el("p", { class: "docint-check", "data-check": f.key, role: "status", text: sgCheck(kind, input.value) }) : null;
-  if (kind) input.dataset.sg = kind;
-  return el(
-    "div",
-    { class: "docint-form-field" },
-    el("label", { for: id }, f.label, f.required ? el("span", { class: "docint-req", text: " required" }) : null),
-    input,
-    hint,
-    f.example ? el("p", { class: "docint-muted", text: isPlaceholder(f.example) ? "A blank in the original" : `Example in the original: ${f.example}` }) : null,
-  );
-}
-
-function onValue(e) {
-  state.values[e.target.dataset.key] = e.target.value;
-  if (e.target.dataset.sg) {
-    const hint = $(`[data-check="${CSS.escape(e.target.dataset.key)}"]`);
-    if (hint) hint.textContent = sgCheck(e.target.dataset.sg, e.target.value);
-  }
-  // A change makes any earlier output stale.
-  if (state.view?.outputs?.some((o) => o.name !== "template-bundle.zip")) notice("[data-generate-notice]", "Values changed: generate again to update the files.");
-  checkForm();
-}
-
 function checkForm() {
-  const a = state.view?.approved;
-  const ok = !!a && a.fields.every((f) => !f.required || (state.values[f.key] ?? "").trim());
-  $("[data-generate]").disabled = !ok;
+  $("[data-generate]").disabled = !state.form?.complete();
 }
 
 function renderPopulate() {
@@ -578,41 +594,40 @@ function renderPopulate() {
   const form = $("[data-form]");
   if (!a) {
     form.replaceChildren();
+    state.form = null;
     return;
   }
   if (!a.generatable) {
-    // PDFs only: analysis is the result. The template bundle carries the schema and the field report.
-    form.replaceChildren(el("p", { class: "docint-note", text: "These documents are PDFs, which are analysis-only in this demo: there is no Word file to fill. Download the template bundle on the next step for the field schema and the report of where each field was found." }));
+    form.replaceChildren(el("p", { class: "docint-note", text: "None of these places can be filled: PDF places that hold printed example text are listed in the field report instead. Download the template bundle on the next step." }));
     $("[data-generate]").disabled = true;
     $("[data-use-examples]").hidden = true;
     return;
   }
   $("[data-use-examples]").hidden = false;
-  const groups = new Map();
-  for (const f of a.fields) {
-    if (!groups.has(f.group)) groups.set(f.group, []);
-    groups.get(f.group).push(f);
-  }
-  form.replaceChildren(...[...groups].map(([g, fs]) => el("fieldset", { class: "docint-group" }, el("legend", { text: groupName(g) }), fs.map(inputFor))));
+  state.form = buildForm(form, {
+    fields: a.fields,
+    lists: a.lists ?? [],
+    values: state.values,
+    showExamples: true,
+    onChange: (v) => {
+      state.values = v;
+      if (state.view?.outputs?.some((o) => o.name !== "template-bundle.zip")) notice("[data-generate-notice]", "Values changed: generate again to update the files.");
+      checkForm();
+    },
+  });
+  state.values = state.form.values;
   checkForm();
 }
-
-// [Client Name], {{x}}, «x», <<x>>, ____ and xx mark a blank, not an example value.
-const PLACEHOLDER_RE = /^(\[.*\]|\{\{.*\}\}|«.*»|<<.*>>|_+|[xX]{2,4})$/;
-const isPlaceholder = (v) => PLACEHOLDER_RE.test(String(v).trim());
-// Model group names arrive as "resolution_details" or "header": show them as words.
-const groupName = (g) => {
-  const t = String(g || "Details").replace(/[_-]+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").trim().toLowerCase();
-  return t ? t[0].toUpperCase() + t.slice(1) : "Details";
-};
 
 function useExamples() {
   const a = state.view?.approved;
   if (!a) return;
   // A placeholder in the original ([Client Name], ____, xx) is not an example value.
   let blanks = 0;
+  const inList = new Set((a.lists ?? []).flatMap((g) => g.fieldKeys));
   for (const f of a.fields) {
-    if ((state.values[f.key] ?? "").trim()) continue;
+    if (inList.has(f.key)) continue;
+    if (String(state.values[f.key] ?? "").trim()) continue;
     if (f.type === "date" || !f.example || isPlaceholder(f.example)) { blanks++; continue; }
     state.values[f.key] = f.example;
   }
@@ -704,32 +719,34 @@ function init() {
   drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.dataset.over = "true"; });
   drop.addEventListener("dragleave", () => { drop.dataset.over = "false"; });
   drop.addEventListener("drop", (e) => { e.preventDefault(); drop.dataset.over = "false"; upload([...e.dataTransfer.files]); });
-  $("[data-samples]").addEventListener("click", loadSamples);
-  $("[data-analyse]").addEventListener("click", analyse);
+  $("[data-samples]")?.addEventListener("click", loadSamples);
+  $("[data-analyse]")?.addEventListener("click", analyse);
   document.addEventListener("selectionchange", () => { if (state.step === "map") onSelect(); });
-  $("[data-add-field]").addEventListener("click", () => {
+  $("[data-add-field]")?.addEventListener("click", () => {
     const s = state.selection;
     if (!s) return;
     mapping([{ op: "add_field", documentId: state.activeDoc, blockId: s.blockId, start: s.start, end: s.end, label: s.text.slice(0, 40) }]);
     $("[data-selection]").hidden = true;
   });
-  $("[data-add-to]").addEventListener("change", (e) => {
+  $("[data-add-to]")?.addEventListener("change", (e) => {
     const s = state.selection;
     if (!s || !e.target.value) return;
     mapping([{ op: "add_occurrence", fieldId: e.target.value, documentId: state.activeDoc, blockId: s.blockId, start: s.start, end: s.end }]);
     $("[data-selection]").hidden = true;
   });
-  $("[data-undo]").addEventListener("click", () => {
+  $("[data-undo]")?.addEventListener("click", () => {
     const ops = state.undo.pop();
     if (ops) mapping(ops);
   });
-  $("[data-confirm-all]").addEventListener("click", () => {
+  $("[data-confirm-all]")?.addEventListener("click", () => {
     const pending = state.view.fields.filter((f) => f.status === "needs_review");
     if (pending.length) mapping(pending.map((f) => ({ op: "update", fieldId: f.id, status: "confirmed" })), pending.map((f) => ({ op: "update", fieldId: f.id, status: "needs_review" })));
   });
-  $("[data-approve]").addEventListener("click", async () => {
+  $("[data-approve]")?.addEventListener("click", async () => {
     try {
-      apply(await call(sess("/approve-template"), { method: "POST" }));
+      const r = await call(sess("/approve-template"), { method: "POST" });
+      apply(r.view ?? r);
+      if (CFG.onApproved) return CFG.onApproved(r);
       state.values = {};
       renderPopulate();
       setStep(state.view.approved?.generatable === false ? "export" : "populate");
@@ -737,11 +754,11 @@ function init() {
       notice("[data-stage]", e.message, "error");
     }
   });
-  $("[data-use-examples]").addEventListener("click", useExamples);
-  $("[data-generate]").addEventListener("click", generate);
-  $("[data-back-to-map]").addEventListener("click", () => setStep("map"));
-  $("[data-back-to-populate]").addEventListener("click", () => setStep("populate"));
-  $("[data-clear]").addEventListener("click", clearSession);
+  $("[data-use-examples]")?.addEventListener("click", useExamples);
+  $("[data-generate]")?.addEventListener("click", generate);
+  $("[data-back-to-map]")?.addEventListener("click", () => setStep("map"));
+  $("[data-back-to-populate]")?.addEventListener("click", () => setStep("populate"));
+  $("[data-clear]")?.addEventListener("click", clearSession);
   for (const t of $$("[data-step-tab]")) {
     t.addEventListener("click", () => {
       const s = t.dataset.stepTab;
@@ -749,6 +766,10 @@ function init() {
     });
   }
   setStep("import");
+  if (CFG.hosted) {
+    $("[data-samples]")?.remove();
+    return;
+  }
   call("/status")
     .then((r) => {
       setProvider(providerLine(r.provider), !!(r.provider.online && r.provider.installed));
@@ -758,6 +779,32 @@ function init() {
       if (e.status === 503) showOffline();
     });
 }
+
+// The hosted app drives the workspace: open a draft, or start a new one.
+window.docintWorkspace = {
+  configure(cfg) {
+    Object.assign(CFG, cfg);
+    API = CFG.api;
+  },
+  async open(draftId) {
+    state.sessionId = draftId;
+    state.undo = [];
+    state.values = {};
+    state.activeDoc = null;
+    const v = await call(sess());
+    apply(v);
+    setStep(v.fields?.length ? "map" : "import");
+    $("[data-analyse]").disabled = !v.documents?.length;
+  },
+  reset() {
+    state.sessionId = null;
+    state.view = null;
+    state.undo = [];
+    for (const sel of ["[data-files]", "[data-preview]", "[data-fieldlist]", "[data-review]", "[data-lists]", "[data-stage]", "[data-problems]", "[data-doclist]"]) $(sel)?.replaceChildren();
+    setStep("import");
+    $("[data-analyse]").disabled = true;
+  },
+};
 
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init, { once: true });
 else init();

@@ -36,9 +36,10 @@
             <input type="file" accept=".docx,.pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf" multiple hidden data-file-input />
           </div>
           <ul class="docint-files" data-files aria-live="polite"></ul>
+          <p class="docint-note" data-compare-hint hidden>Learning from examples: if these are completed copies of the same document, keep one as the template source and mark the others “Completed example”. What differs between them becomes a field; what stays the same stays fixed.</p>
           <div class="docint-formats">
             <p><strong>Word .docx</strong> Full support: analysis, reusable template and a generated, editable Word file.</p>
-            <p><strong>PDF with a text layer</strong> Analysis only: fields, schema and a field report. Flat PDFs are not filled.</p>
+            <p><strong>PDF with a text layer</strong> Form fields and placeholders (xx, ____, [Name], DD MM YYYY) are filled; other places are listed in the field report.</p>
             <p><strong>Legacy .doc, scans, images</strong> Not available in this demo. Open a .doc in Word and save it as .docx first.</p>
             <p><strong>Not accepted</strong> Macro-enabled, password-protected, signed or embedded-object documents.</p>
           </div>
@@ -67,6 +68,7 @@
               <div class="docint-fields-head"><h2 class="docint-h">Fields</h2><span class="docint-muted" data-field-count></span><button class="text-link" type="button" data-undo disabled>Undo</button></div>
               <div class="docint-bulk"><button class="btn btn-ghost" type="button" data-confirm-all>Confirm all suggestions</button></div>
               <div class="docint-review" data-review></div>
+              <div class="docint-review" data-lists></div>
               <ul class="docint-fieldlist" data-fieldlist></ul>
             </aside>
           </div>

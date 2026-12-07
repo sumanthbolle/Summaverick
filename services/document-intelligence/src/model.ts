@@ -11,6 +11,10 @@ export interface OllamaConfig {
   baseUrl: string; // e.g. http://127.0.0.1:11434
   model: string; // e.g. gemma4:26b
   timeoutMs: number;
+  /** Self-hosted model server behind an authenticated tunnel: headers sent with every call (e.g. Cloudflare Access service token). */
+  headers?: Record<string, string>;
+  /** Shown to the firm's admins, never to clients. */
+  where?: string;
 }
 
 /** Minimal shape of the Workers AI binding used here (env.AI). */
@@ -48,9 +52,9 @@ export interface ProviderStatus {
 
 export async function providerStatus(cfg: ModelConfig): Promise<ProviderStatus> {
   if (cfg.kind === "workers-ai") return { provider: "workers-ai", model: cfg.model, where: "Cloudflare Workers AI", online: true, installed: true };
-  const base = { provider: "ollama" as const, model: cfg.model, where: "On this computer (Ollama)" };
+  const base = { provider: "ollama" as const, model: cfg.model, where: cfg.where ?? "On this computer (Ollama)" };
   try {
-    const res = await fetch(`${cfg.baseUrl}/api/tags`, { signal: AbortSignal.timeout(4000) });
+    const res = await fetch(`${cfg.baseUrl}/api/tags`, { signal: AbortSignal.timeout(4000), headers: cfg.headers });
     if (!res.ok) return { ...base, online: false, installed: false };
     const tags = (await res.json()) as { models?: { name: string }[] };
     const installed = (tags.models ?? []).some((m) => m.name === cfg.model || m.name === `${cfg.model}:latest`);
@@ -84,7 +88,7 @@ export async function chatJson<T>(
     try {
       res = await fetch(`${cfg.baseUrl}/api/chat`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...(cfg.headers ?? {}) },
         signal,
         body: JSON.stringify({
           model: cfg.model,

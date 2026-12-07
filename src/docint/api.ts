@@ -55,6 +55,19 @@ const DAY = 86_400_000;
 // ---- helpers -------------------------------------------------------------
 
 export function modelConfig(env: Env): ModelConfig | null {
+  // Production: the firm-controlled model server (Ollama) behind Cloudflare Access. HTTPS + service token only.
+  if (env.DOCINT_MODEL_URL) {
+    const u = new URL(env.DOCINT_MODEL_URL);
+    if (u.protocol !== "https:" || !env.DOCINT_MODEL_ACCESS_ID || !env.DOCINT_MODEL_ACCESS_SECRET) return null;
+    return {
+      kind: "ollama",
+      baseUrl: env.DOCINT_MODEL_URL.replace(/\/+$/, ""),
+      model: env.DOCINT_MODEL || "gemma4:e4b",
+      timeoutMs: 180_000,
+      headers: { "CF-Access-Client-Id": env.DOCINT_MODEL_ACCESS_ID, "CF-Access-Client-Secret": env.DOCINT_MODEL_ACCESS_SECRET },
+      where: "Summaverick model server",
+    };
+  }
   // DOCINT_OLLAMA_URL is a .dev.vars-only setting (local development); it must be loopback.
   if (env.DOCINT_OLLAMA_URL) {
     const u = new URL(env.DOCINT_OLLAMA_URL);
