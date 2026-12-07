@@ -51,6 +51,8 @@
   ],
   // Document Intelligence model (Gemma on Workers AI, zero data retention).
   "ai": { "binding": "AI" },
+  // Browser Run: renders generated documents to PDF (quickAction "pdf").
+  "browser": { "binding": "BROWSER" },
   "r2_buckets": [
     { "binding": "BODIES", "bucket_name": "summaverick-content" }
   ],

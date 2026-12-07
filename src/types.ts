@@ -13,6 +13,8 @@ export interface Env {
   BODIES: R2Bucket;
   /** Workers AI (Document Intelligence model). Absent in plain local dev. */
   AI?: Ai;
+  /** Browser Run (PDF copies of generated documents). */
+  BROWSER?: { quickAction(action: "pdf", options: { html: string; pdfOptions?: Record<string, unknown> }): Promise<Response> };
 
   // Plain vars (wrangler.jsonc `vars`)
   ENVIRONMENT: string;

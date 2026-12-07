@@ -46,6 +46,7 @@ import { sendEmail } from "./email";
 import { view } from "../../services/document-intelligence/src/view.ts";
 import { generateDocuments, type Job, type Op, type Field } from "../../services/document-intelligence/src/workspace.ts";
 import { DocError, LIMITS, isSlot } from "../../services/document-intelligence/src/docx.ts";
+import { docxToHtml } from "../../services/document-intelligence/src/html.ts";
 import { ModelError, providerStatus, WORKERS_AI_MODEL, type ModelConfig } from "../../services/document-intelligence/src/model.ts";
 
 const P = "/api/docint";
@@ -666,12 +667,24 @@ export async function produce(env: Env, job: JobRow, final: boolean): Promise<Jo
   await dropOutputs(env, job, (o) => o.final === final || final);
   const stored: JobOutput[] = [];
   const store = blobs(env);
+  const pdfNotes: string[] = [];
   for (const o of result.outputs) {
     const id = newId("out");
     await store.put(job.org_id, paths.jobOutput(job.org_id, job.id, id), o.bytes);
-    stored.push({ id, name: final ? o.name : o.name, mime: o.mime, sha256: await sha256(o.bytes), bytes: o.bytes.length, final });
+    stored.push({ id, name: o.name, mime: o.mime, sha256: await sha256(o.bytes), bytes: o.bytes.length, final });
+    // A PDF copy of each Word document (the Word file stays the source of truth).
+    if (!o.name.endsWith(".docx")) continue;
+    const pdf = await toPdf(env, o.bytes, o.name);
+    if (!pdf) {
+      pdfNotes.push(`PDF copy of ${o.name} could not be produced; download the Word file.`);
+      continue;
+    }
+    const pid = newId("out");
+    const pdfName = o.name.replace(/\.docx$/i, ".pdf");
+    await store.put(job.org_id, paths.jobOutput(job.org_id, job.id, pid), pdf);
+    stored.push({ id: pid, name: pdfName, mime: "application/pdf", sha256: await sha256(pdf), bytes: pdf.length, final });
   }
-  const manifestBytes = new TextEncoder().encode(JSON.stringify({ job: job.id, title: job.title, template: `${t.name} v${t.version}`, final, ...result.manifest }, null, 2));
+  const manifestBytes = new TextEncoder().encode(JSON.stringify({ job: job.id, title: job.title, template: `${t.name} v${t.version}`, final, ...result.manifest, pdf: pdfNotes.length ? pdfNotes : "PDF copies rendered from the Word files; the Word files are authoritative." }, null, 2));
   const mid = newId("out");
   await store.put(job.org_id, paths.jobOutput(job.org_id, job.id, mid), manifestBytes);
   stored.push({ id: mid, name: final ? "manifest.json" : "manifest — draft.json", mime: "application/json", sha256: await sha256(manifestBytes), bytes: manifestBytes.length, final });
@@ -679,6 +692,20 @@ export async function produce(env: Env, job: JobRow, final: boolean): Promise<Jo
   job.outputs_json = JSON.stringify(all);
   await env.DB.prepare(`UPDATE di_jobs SET outputs_json = ?, updated_at = ? WHERE id = ?`).bind(job.outputs_json, nowMs(), job.id).run();
   return stored;
+}
+
+/** Renders a generated .docx to PDF with Browser Run. Returns null when unavailable (never fakes a file). */
+async function toPdf(env: Env, docx: Uint8Array, name: string): Promise<Uint8Array | null> {
+  if (!env.BROWSER) return null;
+  try {
+    const res = await env.BROWSER.quickAction("pdf", { html: docxToHtml(docx, name), pdfOptions: { printBackground: true, preferCSSPageSize: true } });
+    if (!res.ok) return null;
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    return bytes[0] === 0x25 && bytes[1] === 0x50 ? bytes : null;
+  } catch (e) {
+    console.error("docint pdf", (e as Error).name, String((e as Error).message).slice(0, 160));
+    return null;
+  }
 }
 
 export async function jobView(env: Env, orgId: string, jobId: string, role: Role, userId: string) {

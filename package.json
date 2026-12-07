@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Summaverick \u2014 personal intelligence, enterprise agentic systems, data connectors, and AI engineering",
+  "description": "Summaverick — personal intelligence, enterprise agentic systems, data connectors, and AI engineering",
   "engines": {
     "node": ">=20"
   },
@@ -42,7 +42,7 @@
     "playwright-core": "1.65.2",
     "typescript": "^5.5.4",
     "vitest": "^2.0.5",
-    "wrangler": "^4.20.0"
+    "wrangler": "^4.165.0"
   },
   "packageManager": "pnpm@10.33.0",
   "pnpm": {
