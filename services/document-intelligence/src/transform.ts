@@ -362,7 +362,11 @@ export function targetFields(fields: Field[], repeats: ApprovedRepeat[] = []): {
   };
 }
 
-const tokens = (s: string) => new Set(normKey(s).split("_").filter((w) => w.length > 1 && !["the", "of", "and", "name", "value"].includes(w)).map((w) => w.replace(/s$/, "")));
+// Structurally weak tokens carry no identity on their own; a field is not "the same"
+// as another just because both mention "number" or "type". Dropping them stops
+// spurious fuzzy matches (e.g. "registration number" vs "number of shares").
+const WEAK_TOKENS = new Set(["the", "of", "and", "name", "value", "number", "no", "id", "type", "field", "details"]);
+const tokens = (s: string) => new Set(normKey(s).split("_").filter((w) => w.length > 1 && !WEAK_TOKENS.has(w)).map((w) => w.replace(/s$/, "")));
 function similarity(a: string, b: string): number {
   const x = tokens(a);
   const y = tokens(b);
@@ -392,11 +396,16 @@ export function resolveMap(
   if (saved && saved.sourceFingerprint !== fp) drift.push("The source information has a different shape from the one the saved map was approved for. Saved mappings are offered as suggestions; check them.");
   if (saved && saved.templateVersion !== template.version) drift.push(`The saved map was approved for version ${saved.templateVersion} of this template; this is version ${template.version}.`);
   const sourceKeys = new Set(usable.map((f) => f.key));
+  // A source value is proposed for at most one target, so one name can't fill
+  // transferor, transferor_type and transferor_id all at once.
+  const used = new Set<string>();
+  const pending: TargetField[] = [];
 
   for (const t of scalars) {
     const s = savedBy.get(t.key);
     if (s && s.sources.every((k) => sourceKeys.has(k))) {
       maps.push({ ...s, status: saved!.sourceFingerprint === fp && saved!.templateVersion === template.version ? "approved" : "suggested", provenance: "saved_map" });
+      s.sources.forEach((k) => used.add(k));
       continue;
     }
     if (s) drift.push(`${t.label}: the saved mapping uses ${s.sources.join(", ")}, which this application does not have.`);
@@ -404,16 +413,32 @@ export function resolveMap(
     const named = exact ?? usable.find((f) => f.type !== "list" && (normKey(f.label) === normKey(t.label) || f.key === normKey(t.label)));
     const alias = named ? null : usable.find((f) => f.type !== "list" && (aliases[normKey(t.key)] ?? []).map(normKey).includes(f.key));
     if (named || alias) {
-      maps.push({ target: t.key, sources: [(named ?? alias)!.key], operation: opFor(t.type), status: alias ? "suggested" : "approved", provenance: exact ? "exact" : named ? "normalised" : "alias" });
+      const src = (named ?? alias)!;
+      maps.push({ target: t.key, sources: [src.key], operation: opFor(t.type), status: alias ? "suggested" : "approved", provenance: exact ? "exact" : named ? "normalised" : "alias" });
+      used.add(src.key);
       continue;
     }
-    const best = usable
-      .filter((f) => f.type !== "list")
-      .map((f) => ({ f, s: Math.max(similarity(f.label, t.label), similarity(f.key, t.key)) }))
-      .sort((a, b) => b.s - a.s)[0];
-    if (best && best.s >= 0.5) maps.push({ target: t.key, sources: [best.f.key], operation: opFor(t.type), status: "suggested", provenance: "fuzzy" });
-    else maps.push({ target: t.key, sources: [], operation: "copy", status: "unmapped", provenance: "manual" });
+    pending.push(t);
   }
+  // Fuzzy fallback: rank every (target, source) candidate, then assign greedily so
+  // each source and each target is used once — the strongest pairs win.
+  const cands: { t: TargetField; key: string; s: number }[] = [];
+  for (const t of pending) {
+    for (const f of usable) {
+      if (f.type === "list" || used.has(f.key)) continue;
+      const s = Math.max(similarity(f.label, t.label), similarity(f.key, t.key));
+      if (s >= 0.5) cands.push({ t, key: f.key, s });
+    }
+  }
+  cands.sort((a, b) => b.s - a.s);
+  const tookTarget = new Set<string>();
+  for (const c of cands) {
+    if (tookTarget.has(c.t.key) || used.has(c.key)) continue;
+    maps.push({ target: c.t.key, sources: [c.key], operation: opFor(c.t.type), status: "suggested", provenance: "fuzzy" });
+    used.add(c.key);
+    tookTarget.add(c.t.key);
+  }
+  for (const t of pending) if (!tookTarget.has(t.key)) maps.push({ target: t.key, sources: [], operation: "copy", status: "unmapped", provenance: "manual" });
   for (const l of lists) {
     const s = savedBy.get(l.key);
     const src = (s && usable.find((f) => f.key === s.sources[0] && f.type === "list")) ?? usable.filter((f) => f.type === "list").sort((a, b) => similarity(b.label, l.label) - similarity(a.label, l.label))[0];
