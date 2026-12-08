@@ -72,15 +72,19 @@ static char *dup_str(const std::string &s) {
     return p;
 }
 
-static std::once_flag g_backend_once;  // sve_init may run on two threads at once (two contexts)
+static std::once_flag g_backend_once;  // model loads may start on two threads at once (two contexts)
 
 const char *sve_version(void) { return SVE_VERSION; }
 
-sve_ctx *sve_init(const char *db_path) {
+void sve_backend_ensure() {
     std::call_once(g_backend_once, [] {
         llama_log_set(llama_log_bridge, nullptr);
         llama_backend_init();
     });
+}
+
+sve_ctx *sve_init(const char *db_path) {
+    // No backend start here: store-only contexts never need it (see sve_backend_ensure).
     auto *c = new sve_ctx();
     c->store = std::make_unique<sve::Store>(db_path ? db_path : ":memory:");
     if (!c->store->ok()) {
@@ -1857,6 +1861,7 @@ int sve_load_asr(sve_ctx *ctx, const char *path, int use_gpu, int n_threads) {
     cp.use_gpu = use_gpu != 0;
     cp.flash_attn = true;
     // No default state: asr_state is the only one, so the language check and the decode share it.
+    sve_backend_ensure();
     ctx->whisper = whisper_init_from_file_with_params_no_state(path, cp);
     if (!ctx->whisper) return -2;
     ctx->asr_state = whisper_init_state(ctx->whisper);

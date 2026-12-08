@@ -18,6 +18,7 @@ Llm::~Llm() {
 }
 
 bool Llm::load(const char *path, int n_ctx_req, int n_threads_req, int n_gpu_layers, bool embeddings, int n_seq) {
+    sve_backend_ensure();
     llama_model_params mp = llama_model_default_params();
     this->embeddings = embeddings;
     if (embeddings) n_gpu_layers = 0;
