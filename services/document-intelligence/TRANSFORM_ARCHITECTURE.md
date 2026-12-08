@@ -128,3 +128,32 @@ node services/document-intelligence/scripts/transform-e2e.mjs http://localhost:8
 ```
 
 Without an email provider, sign-in links are printed in the wrangler log.
+
+## MVP acceptance criteria (7 Dec 2026 spec, AC01–AC15)
+
+The ServiceNow-Transform-Map spec's acceptance criteria against the build:
+
+| AC | Criterion | Status |
+|---|---|---|
+| AC01 | Upload PDF and DOCX | Done (also scans, CSV, JSON) |
+| AC02 | Extract structured information | Done (hybrid/deterministic discovery) |
+| AC03 | Store in a staging dataset | Done (`tr_applications` + encrypted `data.json`: typed fields, observations, revision) |
+| AC04 | Review and correct | Done (review grid; edits create a new revision with provenance) |
+| AC05 | Upload a DOCX template | Done (Templates tab / `di_templates`) |
+| AC06 | Identify placeholders | Done (native controls, brackets, blanks, table headings) |
+| AC07 | Map source fields to placeholders | Done (`resolveMap`, mapping UI) |
+| AC08 | Save and reuse mappings | Done (`tr_maps`, by template version + source fingerprint) |
+| AC09 | Validate mandatory fields | Done (`bindValues` readiness; approval blocked otherwise) |
+| AC10 | Generate a populated DOCX | Done (anchored OOXML, validated) |
+| AC11 | PDF export | Done (Browser Run docx→PDF copy per document; skipped gracefully if unavailable) |
+| AC12 | One dataset → many documents | Done (select several templates; per-template status; one dataset binds all) |
+| AC13 | Preserve originals and versions | Done (sources + outputs stored encrypted; data revisions; map/artifact hashes) |
+| AC14 | Retain template formatting | Done (anchored replacement; unapproved wording verified unchanged) |
+| AC15 | Flag missing/conflicting, never invent | Done (conflicts kept, missing stays missing, evidence grounded) |
+
+**Canonical field model (the spec's "one important design decision").** The three layers are separated:
+- *Extraction schema* — what a source yields (`SourceResult`, `fromDiscovery`/`csvSource`/`jsonSource`).
+- *Canonical dataset* — normalised, typed fields with provenance (`buildDataset`); the same value in different roles stays distinct.
+- *Transform map* — binds dataset keys to one template (`resolveMap`/`bindValues`).
+
+Firm **aliases** (`tr_aliases`, migration 0009) carry the spec's example: "Company Registration Number", "UEN" and "Entity Number" all map to one template field. An alias is *learned* when a reviewer maps a differently-named source by hand and saves, and is *offered* (as a suggestion, never auto-approved) on later applications. This keeps templates referencing one canonical key regardless of the source's wording.

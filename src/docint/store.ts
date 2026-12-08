@@ -7,6 +7,7 @@ import type { Env } from "../types";
 import { newId, nowMs } from "../lib/json";
 import { paths, r2Store, type BlobStore } from "./vault";
 import { Session, type SessionSnapshot, type Field, type ApprovedRepeat } from "../../services/document-intelligence/src/workspace.ts";
+import { normKey } from "../../services/document-intelligence/src/transform.ts";
 import type { DocumentIR } from "../../services/document-intelligence/src/docx.ts";
 
 export type Role = "owner" | "admin" | "member";
@@ -231,6 +232,24 @@ export async function templateDocuments(env: Env, t: TemplateRow) {
       return { id: d.id, fileName: d.fileName, role: d.role, format: d.format, bytes, ir: JSON.parse(new TextDecoder().decode(ir)) as DocumentIR };
     }),
   );
+}
+
+// ---- canonical field aliases (Transform) ---------------------------------
+
+/** Firm aliases: { normalised target key -> [normalised source keys] }. */
+export async function loadAliases(env: Env, orgId: string): Promise<Record<string, string[]>> {
+  const r = await env.DB.prepare(`SELECT target_key, source_norm FROM tr_aliases WHERE org_id = ?`).bind(orgId).all<{ target_key: string; source_norm: string }>();
+  const out: Record<string, string[]> = {};
+  for (const a of r.results ?? []) (out[a.target_key] ??= []).push(a.source_norm);
+  return out;
+}
+
+/** Learn an alias: a source field the user mapped by hand to a target (not an exact name). */
+export async function recordAlias(env: Env, orgId: string, targetKey: string, sourceKey: string, label: string) {
+  const tk = normKey(targetKey);
+  const sn = normKey(sourceKey);
+  if (!tk || !sn || tk === sn) return; // exact matches need no alias
+  await env.DB.prepare(`INSERT OR IGNORE INTO tr_aliases (org_id, target_key, source_norm, label, created_at) VALUES (?, ?, ?, ?, ?)`).bind(orgId, tk, sn, label.slice(0, 80), nowMs()).run();
 }
 
 // ---- jobs ----------------------------------------------------------------

@@ -13,6 +13,7 @@ import {
   fromDiscovery,
   jsonSource,
   mapHash,
+  normKey,
   resolveMap,
   schemaFingerprint,
   TransformError,
@@ -158,5 +159,22 @@ describe("retrieval keeps model-found values", () => {
       { key: "customer.name", label: "customer.name", type: "text", group: "x", observedValues: [], required: true, provenance: "native", note: "prompt", occurrences: [{ documentId: "a", anchor: { blockId: "document:p2", start: 0, end: 18, expectedText: "Enter company name" } }] },
     ]);
     expect(r.fields.map((f) => f.value)).toEqual(["Mira Example", null]);
+  });
+});
+
+describe("canonical aliases", () => {
+  it("maps a differently-named source to the template field via a firm alias", async () => {
+    const { template } = await approvedResolution();
+    const company = template.fields.find((f) => /company/.test(f.key) && /name/.test(f.key))!;
+    const ds = buildDataset([jsonSource("j", "x.json", JSON.stringify({ "entity name": "Acme Holdings Pte. Ltd." }))]);
+    // Without an alias, "entity name" does not reach the company-name field.
+    const bare = resolveMap(ds, template, null);
+    expect(bare.map.fieldMaps.find((m) => m.target === company.key)?.status).not.toBe("approved");
+    // With a learned alias it is suggested (a human still approves).
+    const withAlias = resolveMap(ds, template, null, { [normKey(company.key)]: ["entity_name"] });
+    const fm = withAlias.map.fieldMaps.find((m) => m.target === company.key);
+    expect(fm?.sources).toEqual(["entity_name"]);
+    expect(fm?.provenance).toBe("alias");
+    expect(fm?.status).toBe("suggested");
   });
 });

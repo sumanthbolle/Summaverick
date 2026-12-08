@@ -13,9 +13,9 @@
 import type { Ctx, Env, RouteDef, RouteMaker } from "../types";
 import { error, json, newId, nowMs, ok, readJson } from "../lib/json";
 import { getUserById } from "../db/queries";
-import { atLeast, audit, blobs, getTemplate, roleIn, StoreError, templateDocuments, type Role, type TemplateSchema } from "../docint/store";
+import { atLeast, audit, blobs, getTemplate, loadAliases, recordAlias, roleIn, StoreError, templateDocuments, type Role, type TemplateSchema } from "../docint/store";
 import { paths } from "../docint/vault";
-import { modelConfig } from "../docint/api";
+import { modelConfig, toPdf } from "../docint/api";
 import { zipSync, strToU8 } from "fflate";
 import { Session } from "../../services/document-intelligence/src/workspace.ts";
 import { generateDocuments } from "../../services/document-intelligence/src/workspace.ts";
@@ -241,6 +241,14 @@ async function renderFor(env: Env, app: AppRow, ds: Dataset, final: boolean) {
         const id = newId("art");
         await blobs(env).put(app.org_id, paths.appOutput(app.org_id, app.id, id), o.bytes);
         outs.push({ id, templateId: t.id, version: t.version, name: o.name, mime: o.mime, sha256: await sha256(o.bytes), bytes: o.bytes.length, kind: final ? "final" : "draft", dataRevision: ds.revision, mapHash: mapHash(map) });
+        // PDF copy of each Word document (Browser Run). The Word file stays authoritative; if PDF is unavailable it is simply skipped.
+        if (!o.name.endsWith(".docx")) continue;
+        const pdf = await toPdf(env, o.bytes, o.name);
+        if (!pdf) continue;
+        const pid = newId("art");
+        const pdfName = o.name.replace(/\.docx$/i, ".pdf");
+        await blobs(env).put(app.org_id, paths.appOutput(app.org_id, app.id, pid), pdf);
+        outs.push({ id: pid, templateId: t.id, version: t.version, name: pdfName, mime: "application/pdf", sha256: await sha256(pdf), bytes: pdf.length, kind: final ? "final" : "draft", dataRevision: ds.revision, mapHash: mapHash(map) });
       }
     } catch (e) {
       problems.push(`${t.name}: ${(e as Error).message}`);
@@ -480,6 +488,7 @@ export function transformRoutes(route: RouteMaker): RouteDef[] {
       if (!["TEMPLATE_SELECTION", "GENERATED", "APPROVED", "FAILED"].includes(app.state) || app.confirmed_revision !== app.data_revision) throw new Conflict(409, "confirm_first", "Confirm the retrieved information first.");
       const body = await readJson<{ templateIds?: string[] }>(req);
       const ds = (await getData(ctx.env, app))!;
+      const aliases = await loadAliases(ctx.env, m.org);
       const sel: { templateId: string; version: number }[] = [];
       const maps: Record<string, TransformMapDef> = {};
       const drift: Record<string, string[]> = {};
@@ -488,7 +497,7 @@ export function transformRoutes(route: RouteMaker): RouteDef[] {
         if (t.archived_at) continue;
         const schema = JSON.parse(t.schema_json) as TemplateSchema;
         const saved = await ctx.env.DB.prepare(`SELECT map_json FROM tr_maps WHERE org_id = ? AND template_id = ? ORDER BY approved_at DESC LIMIT 1`).bind(m.org, t.id).first<{ map_json: string }>();
-        const r = resolveMap(ds, { id: t.id, version: t.version, fields: schema.fields, repeats: schema.repeats }, saved ? (JSON.parse(saved.map_json) as TransformMapDef) : null);
+        const r = resolveMap(ds, { id: t.id, version: t.version, fields: schema.fields, repeats: schema.repeats }, saved ? (JSON.parse(saved.map_json) as TransformMapDef) : null, aliases);
         sel.push({ templateId: t.id, version: t.version });
         maps[t.id] = r.map;
         drift[t.id] = r.drift;
@@ -525,6 +534,15 @@ export function transformRoutes(route: RouteMaker): RouteDef[] {
           .bind(newId("map"), m.org, current.templateId, current.templateVersion, schemaFingerprint(ds), JSON.stringify(maps[current.templateId]), mapHash(maps[current.templateId]!), m.userId, nowMs())
           .run();
         await audit(ctx.env, m.org, m.userId, "map.saved", current.templateId);
+        // Learn canonical aliases: a source mapped by hand (not by its exact name) to a target.
+        const ds2 = ds.fields;
+        for (const f of next) {
+          if (f.status !== "approved") continue;
+          for (const srcKey of f.sources) {
+            const label = ds2.find((x) => x.key === srcKey)?.label ?? srcKey;
+            await recordAlias(ctx.env, m.org, f.target, srcKey, label);
+          }
+        }
       }
       await setState(ctx.env, app, "TEMPLATE_SELECTION", { mappings_json: JSON.stringify(maps), ...(await invalidateOutputs(ctx.env, app)) }, m.userId);
       return json(await view(ctx.env, app));

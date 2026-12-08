@@ -709,7 +709,7 @@ export async function produce(env: Env, job: JobRow, final: boolean): Promise<Jo
 }
 
 /** Renders a generated .docx to PDF with Browser Run. Returns null when unavailable (never fakes a file). */
-async function toPdf(env: Env, docx: Uint8Array, name: string): Promise<Uint8Array | null> {
+export async function toPdf(env: Env, docx: Uint8Array, name: string): Promise<Uint8Array | null> {
   if (!env.BROWSER) return null;
   try {
     const res = await env.BROWSER.quickAction("pdf", { html: docxToHtml(docx, name), pdfOptions: { printBackground: true, preferCSSPageSize: true } });
