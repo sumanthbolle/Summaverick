@@ -277,12 +277,27 @@ async function startDemo() {
   }
 }
 
+// POC: start an empty application with the model on, ready for the visitor's own file.
+async function startOwn() {
+  try {
+    tr.autoPicked = false;
+    const v = await tcall("/applications", { method: "POST", ...jsonBody({ title: "Your document", useModel: true }) });
+    renderApp(v);
+    show("application");
+  } catch (e) {
+    say(e.message, "error");
+  }
+}
+
 async function openApps() {
   show("applications");
   history.replaceState(null, "", `#org=${app.org}`);
   const { applications } = await tcall("/applications");
   const head = $("[data-apps-head]");
-  if (head) head.replaceChildren(app.poc && app.demoSource ? el("button", { type: "button", class: "btn btn-primary", text: "Start demo application", onclick: startDemo }) : null);
+  if (head) head.replaceChildren(
+    app.poc && app.demoSource ? el("button", { type: "button", class: "btn btn-primary", text: "Start demo application", onclick: startDemo }) : null,
+    app.poc ? el("button", { type: "button", class: "btn btn-ghost", text: "Try your own document", onclick: startOwn }) : null,
+  );
   $("[data-apps]").replaceChildren(
     ...(applications.length
       ? applications.map((a) =>
