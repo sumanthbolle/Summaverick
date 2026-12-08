@@ -230,7 +230,38 @@ async function tcall(path, opts = {}) {
 }
 const STATE_LABEL = { CREATED: "Adding sources", PROCESSING: "Reading", REVIEW: "Review information", TEMPLATE_SELECTION: "Choose documents", GENERATING: "Generating", GENERATED: "Drafts ready", APPROVED: "Approved", CLOSED_COMPLETE: "Closed", FAILED: "Needs attention", CANCELLED: "Cancelled" };
 const STEPS = [["Sources", ["CREATED", "PROCESSING"]], ["Review", ["REVIEW"]], ["Documents", ["TEMPLATE_SELECTION", "GENERATING"]], ["Approval", ["GENERATED"]], ["Complete", ["APPROVED", "CLOSED_COMPLETE"]]];
-const tr = { v: null, polling: false };
+const tr = { v: null, polling: false, lastState: null };
+
+function burstConfetti() {
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const cv = document.createElement("canvas");
+  cv.className = "rec-confetti";
+  document.body.appendChild(cv);
+  const ctx = cv.getContext("2d");
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const resize = () => { cv.width = innerWidth * dpr; cv.height = innerHeight * dpr; };
+  resize();
+  const read = (v, f) => (getComputedStyle(document.documentElement).getPropertyValue(v).trim() || f);
+  const colors = [read("--light-cyan", "#39d4e0"), read("--light-magenta", "#ff6fd8"), read("--light-lime", "#9be36b"), read("--c-text", "#111")];
+  const cx = innerWidth / 2, cy = innerHeight * 0.32;
+  const parts = Array.from({ length: 120 }, () => {
+    const ang = Math.random() * Math.PI * 2, sp = 5 + Math.random() * 11;
+    return { x: cx * dpr, y: cy * dpr, vx: Math.cos(ang) * sp * dpr, vy: (Math.sin(ang) * sp - 6) * dpr, g: 0.32 * dpr, s: (4 + Math.random() * 5) * dpr, rot: Math.random() * 6.28, vr: (Math.random() - 0.5) * 0.4, c: colors[(Math.random() * colors.length) | 0], life: 1 };
+  });
+  const t0 = performance.now();
+  (function frame(t) {
+    const dt = Math.min(32, t - (frame.last || t)); frame.last = t;
+    const age = t - t0;
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    for (const p of parts) {
+      p.vy += p.g; p.x += p.vx; p.y += p.vy; p.vx *= 0.99; p.rot += p.vr; p.life = Math.max(0, 1 - age / 1400);
+      ctx.save(); ctx.globalAlpha = p.life; ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.fillStyle = p.c;
+      ctx.fillRect(-p.s / 2, -p.s / 2, p.s, p.s * 0.6); ctx.restore();
+    }
+    if (age < 1500) requestAnimationFrame(frame); else cv.remove();
+  })(t0);
+}
+
 
 async function startDemo() {
   try {
@@ -354,11 +385,22 @@ function renderApp(v) {
   const working = a.state === "PROCESSING" || a.state === "GENERATING";
   const action = actionFor(a);
   const btn = $("[data-a-action]");
-  btn.hidden = !action || working;
-  if (action) { btn.textContent = action.label; btn.disabled = !!action.disabled; btn.onclick = action.run; }
-  $("[data-a-working]").hidden = !working;
-  $("[data-a-working]").textContent = a.state === "PROCESSING" ? "Reading sources…" : "Generating…";
+  if (working) {
+    btn.hidden = false;
+    btn.disabled = true;
+    btn.onclick = null;
+    btn.textContent = a.state === "PROCESSING" ? "Reading sources…" : "Generating…";
+    btn.dataset.working = "true";
+  } else {
+    btn.dataset.working = "false";
+    btn.hidden = !action;
+    if (action) { btn.textContent = action.label; btn.disabled = !!action.disabled; btn.onclick = action.run; }
+  }
+  $("[data-a-working]").hidden = true;
   $("[data-a-retry]").hidden = a.state !== "FAILED";
+  // Celebrate the first time the documents are approved.
+  if (a.state === "APPROVED" && tr.lastState && tr.lastState !== "APPROVED") burstConfetti();
+  tr.lastState = a.state;
 
   const section = a.state === "FAILED" ? (["generate", "finalise"].includes(a.failedStage) ? "templates" : "sources") : SECTION_FOR[a.state] || "sources";
   for (const node of document.querySelectorAll(".rec-step")) node.hidden = node.dataset.tr !== section;
