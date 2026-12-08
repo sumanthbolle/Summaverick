@@ -119,7 +119,9 @@ beforeAll(async () => {
       return typeof v === "function" ? (v as Function).bind(t) : v;
     },
   });
-  env = { ...real, BODIES: bodies as unknown as R2Bucket, TRANSFORM_QUEUE: queue as never, DOCINT_DEV_LOGIN: "1", ENVIRONMENT: "development" } as Env;
+  // Secrets normally come from the gitignored .dev.vars; CI has none, so the test supplies its own throwaway values.
+  const secrets = { SESSION_SECRET: "test-session-secret-0123456789abcdef", PUBLIC_ORIGIN: "http://localhost:8799", MAGIC_LINK_FROM: "login@example.test", DOCINT_DATA_KEY: Buffer.from(new Uint8Array(32).fill(7)).toString("base64") };
+  env = { ...secrets, ...real, BODIES: bodies as unknown as R2Bucket, TRANSFORM_QUEUE: queue as never, DOCINT_DEV_LOGIN: "1", ENVIRONMENT: "development" } as Env;
   await migrate();
 }, 120_000);
 
