@@ -66,7 +66,10 @@
     "MAGIC_LINK_FROM": "login@summaverick.com",
     // Answers /ask-summaverick and its trending widgets while the Worker has no
     // PERPLEXITY_API_KEY. Set to "" to disable.
-    "ASK_FALLBACK_URL": "https://wandering-haze-b394.sumanthbolle312.workers.dev"
+    "ASK_FALLBACK_URL": "https://wandering-haze-b394.sumanthbolle312.workers.dev",
+    // Public, no-sign-in demo at /transform (shared demo workspace, files
+    // auto-deleted by retention). Remove this line to require email sign-in.
+    "DOCINT_POC": "1"
   }
   // Account ID is supplied in CI as CLOUDFLARE_ACCOUNT_ID (do not hard-code a
   // token here). Optional: set "account_id" once you copy it from the dashboard.
