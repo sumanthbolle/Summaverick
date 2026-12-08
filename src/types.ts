@@ -44,6 +44,8 @@ export interface Env {
   DOCINT_DEV_LOGIN?: string;
   /** POC demo only (never production): "1" enables no-sign-in demo mode at /transform. */
   DOCINT_POC?: string;
+  /** Transform work queue (producer). Absent in plain local dev: work then runs in the request that created it. */
+  TRANSFORM_QUEUE?: Queue<{ executionId: string }>;
   DOCINT_MODEL_ACCESS_ID?: string;
   DOCINT_MODEL_ACCESS_SECRET?: string;
   /** Local development only: loopback Ollama URL used when no AI binding is present. */

@@ -28,6 +28,7 @@ const PAGES: Record<string, string> = {
   "/": "/index.html",
   "/products": "/products.html",
   "/products/everyday": "/everyday.html",
+  "/products/transform": "/transform-product",
   "/enterprise": "/enterprise.html",
   "/technology": "/technology.html",
   "/technology/connectors": "/technology.html",
@@ -204,5 +205,11 @@ export default {
     exec: ExecutionContext
   ): Promise<void> {
     exec.waitUntil(runScheduled(event.cron, env));
+  },
+
+  // Transform work queue consumer: runs leased, retried, idempotent executions.
+  async queue(batch: MessageBatch<{ executionId: string }>, env: Env): Promise<void> {
+    const { consumeTransformBatch } = await import("./transform/api");
+    await consumeTransformBatch(batch, env);
   },
 };

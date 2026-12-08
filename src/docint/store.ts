@@ -53,11 +53,11 @@ export interface OrgRow {
 
 export async function orgsForUser(env: Env, userId: string) {
   const r = await env.DB.prepare(
-    `SELECT o.id, o.name, m.role FROM org_members m JOIN orgs o ON o.id = m.org_id WHERE m.user_id = ? ORDER BY o.name`,
+    `SELECT o.id, o.name, m.role, o.demo FROM org_members m JOIN orgs o ON o.id = m.org_id WHERE m.user_id = ? ORDER BY o.name`,
   )
     .bind(userId)
-    .all<{ id: string; name: string; role: Role }>();
-  return r.results ?? [];
+    .all<{ id: string; name: string; role: Role; demo: number }>();
+  return (r.results ?? []).map((o) => ({ ...o, demo: o.demo === 1 }));
 }
 
 export async function roleIn(env: Env, orgId: string, userId: string): Promise<Role | null> {

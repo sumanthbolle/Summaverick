@@ -79,6 +79,12 @@ jobs:
         if: steps.preflight.outputs.d1_ok == 'true'
         run: pnpm exec wrangler d1 migrations apply summaverick --remote
 
+      # The Transform queue binding fails the deploy if the queue does not exist. Creating
+      # an existing queue errors harmlessly, so the failure is tolerated here.
+      - name: Ensure Transform queue exists
+        if: env.MANUAL_DEPLOY == 'true'
+        run: pnpm exec wrangler queues create summaverick-transform || echo "queue already exists (or token lacks Queues access)"
+
       - name: Deploy Worker
         if: env.MANUAL_DEPLOY == 'true'
         run: pnpm exec wrangler deploy

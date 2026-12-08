@@ -15,7 +15,7 @@ import { buildForm, el, groupName } from "./docint-form.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const API = "/api/docint";
-const app = { me: null, org: null, role: null, view: "jobs", job: null, form: null, dirty: false, poc: false, demoSource: null };
+const app = { me: null, org: null, role: null, view: "jobs", job: null, form: null, dirty: false, demo: false, demoSource: null };
 
 async function call(path, opts = {}) {
   const res = await fetch(API + path, { credentials: "same-origin", ...opts });
@@ -59,7 +59,7 @@ function signIn() {
     e.preventDefault();
     const email = form.email.value.trim();
     const params = new URLSearchParams(location.search);
-    const next = params.get("invite") ? `/document-intelligence/app?invite=${params.get("invite")}` : "/transform";
+    const next = params.get("invite") ? `/document-intelligence/app?invite=${params.get("invite")}` : params.get("demo") ? "/transform?demo=1" : "/transform";
     try {
       const res = await fetch("/api/auth/magic", { method: "POST", credentials: "same-origin", ...jsonBody({ email, next }) });
       const body = await res.json().catch(() => ({}));
@@ -85,15 +85,6 @@ function signIn() {
 // ------------------------------------------------------------ workspace (firm)
 
 async function load() {
-  // POC demo (DOCINT_POC=1): no sign-in. Attach the shared demo firm and skip auth.
-  try {
-    const d = await fetch("/api/transform/demo", { method: "POST", credentials: "same-origin", headers: { origin: location.origin } });
-    if (d.ok) {
-      const body = await d.json();
-      app.poc = true;
-      app.demoSource = body.source;
-    }
-  } catch { /* demo off */ }
   try {
     app.me = await call("/me");
   } catch (e) {
@@ -117,7 +108,11 @@ async function load() {
   const hash = new URLSearchParams(location.hash.slice(1));
   app.org = app.org || hash.get("org") || app.me.orgs[0].id;
   if (!app.me.orgs.some((o) => o.id === app.org)) app.org = app.me.orgs[0].id;
+  const wantDemo = new URLSearchParams(location.search).get("demo") === "1";
+  if (wantDemo && !app.me.orgs.some((o) => o.demo)) return openDemoWorkspace();
+  if (wantDemo) app.org = app.me.orgs.find((o) => o.demo).id;
   app.role = app.me.orgs.find((o) => o.id === app.org).role;
+  await refreshDemo();
   $("[data-app-onboard]").hidden = true;
   $("[data-app-shell]").hidden = false;
   const sw = $("[data-org-switch]");
@@ -125,7 +120,7 @@ async function load() {
   sw.onchange = () => {
     app.org = sw.value;
     app.role = app.me.orgs.find((o) => o.id === app.org).role;
-    openApps();
+    refreshDemo().then(openApps);
   };
   for (const t of document.querySelectorAll("[data-app-tab]")) t.hidden = t.dataset.appTab === "activity" && app.role === "member";
   window.docintWorkspace?.configure({ api: `${API}${orgPath()}`, collection: "drafts", hosted: true, onApproved, draftName: () => $("[data-draft-name]").value.trim() });
@@ -133,9 +128,39 @@ async function load() {
   openApps();
 }
 
+/** Opens (creating once) the caller's private demonstration workspace: synthetic templates and a sample instruction. */
+async function openDemoWorkspace() {
+  try {
+    const res = await fetch(`${TR}/demo-workspace`, { method: "POST", credentials: "same-origin" });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body?.message || "Could not open the demonstration workspace.");
+    history.replaceState(null, "", "/transform");
+    app.org = body.orgId;
+    app.me = await call("/me");
+    await load();
+  } catch (e) {
+    say(e.message, "error");
+  }
+}
+
+/** Marks the current workspace as a demonstration one (banner, sample instruction). */
+async function refreshDemo() {
+  const cur = app.me.orgs.find((o) => o.id === app.org);
+  app.demo = !!cur?.demo;
+  app.demoSource = null;
+  if (app.demo) {
+    try {
+      const res = await fetch(`${TR}/demo-workspace`, { method: "POST", credentials: "same-origin" });
+      if (res.ok) app.demoSource = (await res.json()).source;
+    } catch { /* offline */ }
+  }
+}
+
 function onboard() {
   $("[data-app-shell]").hidden = true;
   $("[data-app-onboard]").hidden = false;
+  const demoBtn = $("[data-open-demo]");
+  if (demoBtn) demoBtn.onclick = openDemoWorkspace;
   const f = $("[data-onboard-form]");
   f.onsubmit = async (e) => {
     e.preventDefault();
@@ -230,7 +255,7 @@ async function tcall(path, opts = {}) {
 }
 const STATE_LABEL = { CREATED: "Adding sources", PROCESSING: "Reading", REVIEW: "Review information", TEMPLATE_SELECTION: "Choose documents", GENERATING: "Generating", GENERATED: "Drafts ready", APPROVED: "Approved", CLOSED_COMPLETE: "Closed", FAILED: "Needs attention", CANCELLED: "Cancelled" };
 const STEPS = [["Sources", ["CREATED", "PROCESSING"]], ["Review", ["REVIEW"]], ["Documents", ["TEMPLATE_SELECTION", "GENERATING"]], ["Approval", ["GENERATED"]], ["Complete", ["APPROVED", "CLOSED_COMPLETE"]]];
-const tr = { v: null, polling: false, lastState: null, autoPicked: false };
+const tr = { v: null, polling: false, watchId: 0, lastState: null, autoPicked: false, reviewed: new Set(), evidence: null };
 
 function burstConfetti() {
   if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -263,26 +288,14 @@ function burstConfetti() {
 }
 
 
-async function startDemo() {
+/** Demonstration workspace: begin from the bundled synthetic instruction. */
+async function startSample() {
   try {
-    const v = await tcall("/applications", { method: "POST", ...jsonBody({ title: "Share transfer — Priya Raman to Northwind", useModel: false }) });
-    const id = v.application.id;
+    const v = await tcall("/applications", { method: "POST", ...jsonBody({ title: "Share transfer — sample instruction" }) });
+    tr.reviewed = new Set();
     const file = new File([app.demoSource.text], app.demoSource.fileName, { type: "application/json" });
-    await tcall(`/applications/${id}/attachments`, { method: "POST", headers: { "x-file-name": app.demoSource.fileName }, body: file });
-    await tcall(`/applications/${id}/commit`, { method: "POST" });
-    renderApp(await tcall(`/applications/${id}/process`, { method: "POST" }));
-    show("application");
-  } catch (e) {
-    say(e.message, "error");
-  }
-}
-
-// POC: start an empty application with the model on, ready for the visitor's own file.
-async function startOwn() {
-  try {
-    tr.autoPicked = false;
-    const v = await tcall("/applications", { method: "POST", ...jsonBody({ title: "Your document", useModel: true }) });
-    renderApp(v);
+    await tcall(`/applications/${v.application.id}/attachments`, { method: "POST", headers: { "x-file-name": app.demoSource.fileName }, body: file });
+    renderApp(await tcall(`/applications/${v.application.id}`));
     show("application");
   } catch (e) {
     say(e.message, "error");
@@ -290,67 +303,93 @@ async function startOwn() {
 }
 
 async function openApps() {
+  stopPolling();
   show("applications");
   history.replaceState(null, "", `#org=${app.org}`);
   const { applications } = await tcall("/applications");
-  const head = $("[data-apps-head]");
-  if (head) head.replaceChildren(
-    app.poc && app.demoSource ? el("button", { type: "button", class: "btn btn-primary", text: "Start demo application", onclick: startDemo }) : null,
-    app.poc ? el("button", { type: "button", class: "btn btn-ghost", text: "Try your own document", onclick: startOwn }) : null,
-  );
+  const banner = $("[data-tr-demo-banner]");
+  if (banner) banner.hidden = !app.demo;
+  $("[data-apps-head]")?.replaceChildren();
   $("[data-apps]").replaceChildren(
     ...(applications.length
       ? applications.map((a) =>
           el(
             "li",
             { class: "docint-row docint-row--job" },
-            el("button", { type: "button", class: "docint-row-main", onclick: () => openApp(a.id) }, el("span", { class: "docint-file-name", text: a.title }), el("span", { class: "docint-muted", text: `Application ${a.number ?? "—"} · ${a.attachments} source${a.attachments === 1 ? "" : "s"} · created ${fmtDate(a.created_at)} · updated ${fmtDate(a.updated_at)}` })),
+            el("button", { type: "button", class: "docint-row-main", onclick: () => openApp(a.id) }, el("span", { class: "docint-file-name", text: a.title }), el("span", { class: "docint-muted", text: `Application ${a.number ?? "—"} · ${a.attachments} source${a.attachments === 1 ? "" : "s"} · updated ${fmtDate(a.updated_at)}` })),
             el("span", { class: "docint-status", "data-status": a.state.toLowerCase(), text: STATE_LABEL[a.state] ?? a.state }),
           ),
         )
-      : [el("li", { class: "docint-empty", text: "No matters yet. Start one from a share-transfer instruction, a completed form, or a data export." })]),
+      : [el("li", { class: "docint-empty", text: "No applications yet. Start one by dropping a share-transfer instruction, a completed form, or a data export." })]),
   );
 }
 
+/** New application: the record is created at once and opens on the upload panel (no dialogs). */
 async function newApp() {
-  const title = prompt("Title for this application (optional)", "") ?? null;
-  if (title === null) return;
-  const v = await tcall("/applications", { method: "POST", ...jsonBody({ title, useModel: true }) });
-  renderApp(v);
-  show("application");
+  try {
+    tr.autoPicked = false;
+    tr.reviewed = new Set();
+    const v = await tcall("/applications", { method: "POST", ...jsonBody({}) });
+    renderApp(v);
+    show("application");
+    $("[data-tr-drop]")?.focus();
+  } catch (e) {
+    say(e.message, "error");
+  }
 }
 
 async function openApp(id) {
   tr.autoPicked = false;
+  tr.reviewed = new Set();
   history.replaceState(null, "", `#org=${app.org}&app=${id}`);
   try {
     const v = await tcall(`/applications/${id}`);
     renderApp(v);
     show("application");
-    // Resume real work after a refresh.
-    if (["PROCESSING", "GENERATING"].includes(v.application.state)) processLoop();
+    // The server keeps working while the page is closed: resume watching it.
+    if (["PROCESSING", "GENERATING"].includes(v.application.state)) watch();
   } catch (e) {
     say(e.message, "error");
     openApps();
   }
 }
 
-async function processLoop() {
+// Work runs on the server (queue). The page only watches: GET status, and a full reload when the state changes.
+function stopPolling() {
+  tr.watchId = (tr.watchId || 0) + 1;
+  tr.polling = false;
+}
+async function watch() {
   if (tr.polling) return;
   tr.polling = true;
+  const my = (tr.watchId = (tr.watchId || 0) + 1);
+  let delay = 700;
   try {
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 400 && tr.watchId === my; i++) {
       const id = tr.v.application.id;
-      const v = await tcall(`/applications/${id}/process`, { method: "POST" });
-      renderApp(v);
-      if (!["PROCESSING", "GENERATING"].includes(v.application.state)) break;
-      await new Promise((r) => setTimeout(r, 800));
+      const st = await tcall(`/applications/${id}/status`);
+      if (tr.watchId !== my) return;
+      showWorking(st);
+      if (!["PROCESSING", "GENERATING"].includes(st.state)) {
+        renderApp(await tcall(`/applications/${id}`));
+        return;
+      }
+      await new Promise((r) => setTimeout(r, delay));
+      delay = Math.min(3000, Math.round(delay * 1.25));
     }
   } catch (e) {
     say(e.message, "error");
   } finally {
-    tr.polling = false;
+    if (tr.watchId === my) tr.polling = false;
   }
+}
+function showWorking(st) {
+  const box = $("[data-tr-working]");
+  if (!box) return;
+  const ex = (st.executions || [])[0];
+  const retry = ex && ex.status === "queued" && ex.attempts > 0;
+  box.hidden = false;
+  $("[data-tr-working-text]").textContent = retry ? `Something went wrong; trying again (attempt ${ex.attempts + 1}).` : st.state === "GENERATING" ? "Generating your documents. You can leave this page; it carries on." : "Reading your sources. You can leave this page; it carries on.";
 }
 
 async function act(path, opts, okText) {
@@ -358,7 +397,7 @@ async function act(path, opts, okText) {
     const v = await tcall(`/applications/${tr.v.application.id}${path}`, opts);
     renderApp(v);
     if (okText) say(okText);
-    if (["PROCESSING", "GENERATING"].includes(v.application.state)) processLoop();
+    if (["PROCESSING", "GENERATING"].includes(v.application.state)) watch();
     return v;
   } catch (e) {
     say(e.message, "error");
@@ -371,13 +410,23 @@ function actionFor(a) {
   const ready = tr.v.templates && tr.v.templates.length && tr.v.templates.every((t) => t.readiness && t.readiness.ready);
   switch (a.state) {
     case "CREATED":
-      return { label: "Read sources", disabled: !tr.v.attachments.length, run: () => act("/commit", { method: "POST" }) };
+      return { label: "Read sources", disabled: !tr.v.attachments.length, run: () => act("/commit", { method: "POST", ...jsonBody({ useModel: a.options.useModel }) }) };
     case "REVIEW":
       return { label: "Continue", disabled: dp.length > 0, run: () => act("/confirm-data", { method: "POST", ...jsonBody({ revision: a.dataRevision }) }) };
     case "TEMPLATE_SELECTION":
       return { label: "Generate documents", disabled: !ready, run: () => act("/generate", { method: "POST" }) };
-    case "GENERATED":
-      return { label: "Approve", run: () => act("/approve", { method: "POST", ...jsonBody({ dataRevision: a.dataRevision, artifactIds: tr.v.outputs.filter((o) => o.kind === "draft").map((o) => o.id) }) }) };
+    case "GENERATED": {
+      const drafts = tr.v.outputs.filter((o) => o.kind === "draft");
+      const docs = drafts.filter((o) => o.name.endsWith(".docx") || !drafts.some((d) => d.name.replace(/\.docx$/i, "") === o.name.replace(/\.pdf$/i, "") && d !== o));
+      const unseen = docs.filter((o) => !tr.reviewed?.has(o.id));
+      const open = (tr.v.blockers ?? 0) > 0;
+      return {
+        label: "Approve",
+        disabled: open || unseen.length > 0,
+        why: open ? "Resolve the highlighted values first." : unseen.length ? `Review ${unseen.length === 1 ? "the draft" : `all ${docs.length} drafts`} first.` : "",
+        run: () => act("/approve", { method: "POST", ...jsonBody({ dataRevision: a.dataRevision, reviewed: drafts.map((o) => ({ id: o.id, sha256: o.sha256 })) }) }),
+      };
+    }
     default:
       return null;
   }
@@ -391,6 +440,10 @@ function renderApp(v) {
   if (!location.hash.includes(`app=${a.id}`)) history.replaceState(null, "", `#org=${app.org}&app=${a.id}`);
   $("[data-a-id]").textContent = a.number ? `Application ${a.number}` : a.id.replace(/^app_/, "APP-").slice(0, 14).toUpperCase();
   $("[data-a-title]").textContent = a.title;
+  const titleIn = $("[data-a-title-input]");
+  titleIn.hidden = a.state !== "CREATED";
+  $("[data-a-title]").hidden = a.state === "CREATED";
+  if (a.state === "CREATED" && document.activeElement !== titleIn) titleIn.value = /^Application \d{4}-\d{2}-\d{2}$/.test(a.title) ? "" : a.title;
   const meta = [STATE_LABEL[a.state] ?? a.state];
   if (a.dataRevision > 1) meta.push(`revision ${a.dataRevision}`);
   meta.push(a.state === "CLOSED_COMPLETE" ? `kept until ${fmtDate(a.expiresAt)}` : `we remove the files on ${fmtDate(a.expiresAt)}`);
@@ -413,9 +466,11 @@ function renderApp(v) {
   } else {
     btn.dataset.working = "false";
     btn.hidden = !action;
-    if (action) { btn.textContent = action.label; btn.disabled = !!action.disabled; btn.onclick = action.run; }
+    if (action) { btn.textContent = action.label; btn.disabled = !!action.disabled; btn.onclick = action.run; btn.title = action.disabled && action.why ? action.why : ""; }
   }
   $("[data-a-working]").hidden = true;
+  if (!working) $("[data-tr-working]")?.setAttribute("hidden", "");
+  if (working) { showWorking({ state: a.state, executions: v.executions ? [...v.executions].reverse() : [] }); watch(); }
   $("[data-a-retry]").hidden = a.state !== "FAILED";
   // Celebrate the first time the documents are approved.
   if (a.state === "APPROVED" && tr.lastState && tr.lastState !== "APPROVED") burstConfetti();
@@ -450,20 +505,53 @@ function animateCounts() {
 }
 const count = (n) => el("span", { class: "count", "data-to": String(n), text: "0" });
 
+const ASSIST_TEXT = { off: "read by fixed rules", not_needed: "read by fixed rules (AI not needed)", used: "rules found little, so AI helped", unavailable: "rules found little; AI was unavailable, rule-based result kept", failed: "rules found little; AI failed, rule-based result kept" };
+
 function renderSources(v) {
-  const created = v.application.state === "CREATED";
-  $("[data-tr-drop]").hidden = !created;
-  $("[data-tr-model]").closest("label").hidden = !created;
+  const a = v.application;
+  const created = a.state === "CREATED";
+  $("[data-tr-upload]").hidden = !created;
+  const model = $("[data-tr-model]");
+  model.checked = !!a.options.useModel;
+  model.disabled = !created;
+  $("[data-tr-sample]").hidden = !(created && app.demo && app.demoSource && !v.attachments.length);
   $("[data-tr-sources]").replaceChildren(
-    ...v.attachments.map((srcf) =>
-      el(
+    ...v.attachments.map((srcf) => {
+      const res = srcf.result;
+      const detail = [srcf.format.toUpperCase(), `${Math.max(1, Math.round(srcf.bytes / 1024))} KB`];
+      if (res) detail.push(res.status === "ok" ? `${res.fields} values` : `could not be read: ${res.error}`);
+      if (res?.assist) detail.push(ASSIST_TEXT[res.assist] ?? res.assist);
+      const sheets = srcf.options?.sheets;
+      const picker = srcf.format === "xlsx" && sheets?.length
+        ? el(
+            "fieldset",
+            { class: "tr-sheets", disabled: !created },
+            el("legend", { text: "Worksheets to read" }),
+            ...sheets.map((sh) =>
+              el(
+                "label",
+                { class: "tr-sheet" },
+                el("input", { type: "checkbox", checked: sh.selected, "data-sheet": sh.name, onchange: () => {
+                  const names = [...document.querySelectorAll(`[data-att="${srcf.id}"] [data-sheet]:checked`)].map((i) => i.dataset.sheet);
+                  if (!names.length) { say("Choose at least one worksheet.", "error"); renderSources(tr.v); return; }
+                  act(`/attachments/${srcf.id}`, { method: "PATCH", ...jsonBody({ sheets: names }) });
+                } }),
+                el("span", { text: `${sh.name}${sh.hidden ? " (hidden)" : ""}` }),
+                el("span", { class: "docint-muted", text: ` ${sh.layout === "empty" ? "nothing to read" : sh.layout === "records" ? `table, ${sh.rows} rows` : sh.layout === "pairs" ? "label and value pairs" : "one record"}` }),
+                created && (sh.layout === "records" || sh.layout === "pairs") ? el("select", { class: "tr-layout", "aria-label": `How to read ${sh.name}`, onchange: (e) => act(`/attachments/${srcf.id}`, { method: "PATCH", ...jsonBody({ sheets: sheets.filter((x) => x.selected).map((x) => x.name), layouts: { ...(srcf.options.layouts ?? {}), [sh.name]: e.target.value } }) }) }, el("option", { value: "records", selected: sh.layout === "records", text: "Table" }), el("option", { value: "pairs", selected: sh.layout === "pairs", text: "Label and value" })) : null,
+              ),
+            ),
+          )
+        : null;
+      return el(
         "li",
-        { class: "docint-row" },
+        { class: "docint-row tr-source", "data-att": srcf.id },
         el("span", { class: "docint-file-name", text: srcf.file_name }),
-        el("span", { class: "docint-muted", text: `${srcf.format.toUpperCase()} · ${Math.max(1, Math.round(srcf.bytes / 1024))} KB${srcf.result ? (srcf.result.status === "ok" ? ` · ${srcf.result.fields} values` : ` · failed: ${srcf.result.error}`) : ""}` }),
+        el("span", { class: "docint-muted", text: detail.join(" · ") }),
         created ? el("button", { type: "button", class: "text-link", text: "Remove", onclick: () => act(`/attachments/${srcf.id}`, { method: "DELETE" }) }) : null,
-      ),
-    ),
+        picker,
+      );
+    }),
   );
 }
 
@@ -475,7 +563,9 @@ function renderData(v, editable) {
   const box = $("[data-tr-data]");
   box.replaceChildren();
   const srcLine = (f) =>
-    el("span", { class: "tr-src", text: !f.observations.length ? "added by you" : f.observations.length > 1 ? `${f.observations.length} sources` : f.observations[0].fileName });
+    !f.observations.length
+      ? el("span", { class: "tr-src", text: "added by you" })
+      : el("button", { type: "button", class: "tr-src tr-src-btn", title: "Show where this came from", onclick: () => showEvidence(f, 0) }, f.observations.length > 1 ? `${f.observations.length} sources` : `${f.observations[0].fileName} · ${f.observations[0].location}`);
 
   // Conflicts first: the only thing that blocks progress.
   for (const f of ds.fields.filter((x) => x.status === "conflict")) {
@@ -484,7 +574,7 @@ function renderData(v, editable) {
         "div",
         { class: "tr-conflict-card" },
         el("p", { class: "tr-conflict-h", text: f.label }),
-        el("div", { class: "tr-choices" }, f.observations.map((o, i) => el("button", { type: "button", class: "tr-choice", disabled: !editable, onclick: () => op([{ op: "choose", fieldId: f.id, observationIndex: i }]) }, el("span", { class: "tr-choice-v", text: o.text }), el("span", { class: "tr-choice-s", text: o.fileName })))),
+        el("div", { class: "tr-choices" }, f.observations.map((o, i) => el("div", { class: "tr-choice-wrap" }, el("button", { type: "button", class: "tr-choice", disabled: !editable, onclick: () => op([{ op: "choose", fieldId: f.id, observationIndex: i }]) }, el("span", { class: "tr-choice-v", text: o.text }), el("span", { class: "tr-choice-s", text: `${o.fileName} · ${o.location}` })), el("button", { type: "button", class: "text-link tr-choice-src", text: "View source", onclick: () => showEvidence(f, i) })))),
       ),
     );
   }
@@ -504,13 +594,60 @@ function renderData(v, editable) {
   box.append(grid);
 }
 
+// ---- Source evidence: the exact place a value was read from, shown beside the review.
+function evidenceBody(o) {
+  const c = o.context;
+  if (!c) return el("p", { class: "docint-muted", text: "No excerpt was kept for this value (it came from structured data)." });
+  if (c.grid) {
+    const g = c.grid;
+    const hit = g.hit;
+    return el(
+      "div",
+      { class: "tr-grid-wrap" },
+      el("p", { class: "docint-muted", text: `${c.sheet ? `Worksheet “${c.sheet}”` : "Spreadsheet"}${c.cell ? ` · cell ${c.cell}` : ""}` }),
+      el(
+        "table",
+        { class: "tr-sheet-grid", "aria-label": "Worksheet excerpt" },
+        el("thead", {}, el("tr", {}, el("th", { text: "" }), ...g.cols.map((cl) => el("th", { text: cl })))),
+        el("tbody", {}, g.rows.map((r, ri) => el("tr", {}, el("th", { text: String(r.n) }), ...r.cells.map((cell, ci) => el("td", { class: hit && hit.row === ri && hit.col === ci ? "tr-hit" : null, "aria-current": hit && hit.row === ri && hit.col === ci ? "true" : null, text: cell }))))),
+      ),
+    );
+  }
+  const where = [c.page ? `page ${c.page}` : null, c.table ? `table ${c.table.t + 1}, row ${c.table.r + 1}, column ${c.table.c + 1}` : null, c.ocrConfidence != null ? `scanned text, ${Math.round(c.ocrConfidence * 100)}% confidence` : null].filter(Boolean).join(" · ");
+  return el(
+    "div",
+    { class: "tr-passage" },
+    where ? el("p", { class: "docint-muted", text: where }) : null,
+    c.prev ? el("p", { class: "tr-context", text: c.prev }) : null,
+    el("p", { class: "tr-hitline" }, c.before ?? "", el("mark", { text: c.match ?? o.text }), c.after ?? ""),
+    c.next ? el("p", { class: "tr-context", text: c.next }) : null,
+  );
+}
+
+function showEvidence(f, index, host = $("[data-tr-evidence]")) {
+  if (!host) return;
+  tr.evidence = { id: f.id, index };
+  const obs = f.observations;
+  const o = obs[index] ?? obs[0];
+  host.replaceChildren(
+    el("h3", { class: "tr-evidence-h", text: f.label }),
+    el("p", { class: "tr-evidence-v" }, "Value: ", el("strong", { text: f.type === "list" ? `${(f.value ?? []).length} rows` : f.value ?? "(none chosen)" })),
+    obs.length > 1
+      ? el("div", { class: "tr-evidence-tabs", role: "tablist" }, obs.map((x, i) => el("button", { type: "button", role: "tab", class: "tr-evidence-tab", "aria-selected": String(i === index), text: `${x.fileName}`, onclick: () => showEvidence(f, i, host) })))
+      : null,
+    el("p", { class: "docint-muted tr-evidence-where" }, el("span", { text: `${o.fileName} · ${o.location}` }), " ", el("span", { text: `· read ${o.method === "structured" ? "from structured data" : o.method === "model" ? "with AI" : "by rules"} · “${o.text}”` })),
+    evidenceBody(o),
+  );
+  host.dataset.open = "true";
+}
+
 async function renderTemplates(v) {
   const a = v.application;
   const editable = ["TEMPLATE_SELECTION", "GENERATED", "APPROVED", "FAILED"].includes(a.state);
   const { templates } = await call(orgPath("/templates"));
   const chosen = new Set(v.templates.map((t) => t.id));
-  // POC demo: offer the whole document set — pre-select every template once.
-  if (app.poc && !chosen.size && !tr.autoPicked && a.state === "TEMPLATE_SELECTION") {
+  // Demonstration workspace: offer the whole document set, pre-selecting every template once.
+  if (app.demo && !chosen.size && !tr.autoPicked && a.state === "TEMPLATE_SELECTION") {
     tr.autoPicked = true;
     const { templates: all } = await call(orgPath("/templates"));
     if (all.length) { act("/templates", { method: "PUT", ...jsonBody({ templateIds: all.map((t) => t.id) }) }); return; }
@@ -567,6 +704,34 @@ async function renderTemplates(v) {
   );
 }
 
+function renderResiduals(v) {
+  const box = $("[data-tr-residuals]");
+  const list = v.application.state === "GENERATED" ? v.residuals ?? [] : [];
+  box.hidden = !list.length;
+  if (!list.length) { box.replaceChildren(); return; }
+  const open = list.filter((r) => !r.acknowledged);
+  box.replaceChildren(
+    el("h3", { class: "tr-residuals-h", text: open.length ? `${open.length} value${open.length === 1 ? "" : "s"} from the example document may still be in the text` : "Example values kept on purpose" }),
+    el("p", { class: "docint-muted", text: "These values were in the document the template was built from, and they are still in the generated text. That is usually a mistake: a previous customer's name or amount in a sentence the template doesn't fill. Keep one only if it really belongs in every document. Otherwise fix the template and generate again." }),
+    el(
+      "ul",
+      { class: "tr-residual-list" },
+      ...list.map((r) =>
+        el(
+          "li",
+          { class: "tr-residual", "data-ack": String(r.acknowledged) },
+          el("div", { class: "tr-residual-main" }, el("strong", { class: "tr-residual-v", text: r.value }), el("span", { class: "docint-muted", text: ` appears ${r.count}× in ${r.fileName} (it was the example for “${r.fieldLabel}”)` })),
+          r.context ? el("p", { class: "tr-context", text: `…${r.context}…` }) : null,
+          r.acknowledged
+            ? el("span", { class: "docint-status", "data-status": "confirmed", text: "Kept" })
+            : el("button", { type: "button", class: "btn btn-ghost", text: "Keep this value", onclick: () => act("/residuals/keep", { method: "POST", ...jsonBody({ dataRevision: v.application.dataRevision, ids: [r.id] }) }) }),
+        ),
+      ),
+    ),
+    open.length ? el("div", { class: "docint-actions" }, el("button", { type: "button", class: "text-link", text: "Fix the template", onclick: openTemplates })) : null,
+  );
+}
+
 function renderOutputs(v) {
   const a = v.application;
   const final = a.state === "APPROVED" || a.state === "CLOSED_COMPLETE";
@@ -575,68 +740,138 @@ function renderOutputs(v) {
   if (final && v.approval) {
     const nVals = v.data ? v.data.fields.filter((f) => f.status !== "ignored").length : 0;
     rep.replaceChildren(
-      el("div", { class: "rec-report" }, el("p", { class: "rec-report-h" }, count(shown.length), ` document${shown.length === 1 ? "" : "s"} ready`), el("p", { class: "docint-muted" }, count(nVals), ` values · ${v.attachments.length} source${v.attachments.length === 1 ? "" : "s"} · approved ${new Date(v.approval.at).toLocaleString()}`)),
+      el("div", { class: "rec-report" }, el("p", { class: "rec-report-h" }, count(shown.length), ` document${shown.length === 1 ? "" : "s"} ready`), el("p", { class: "docint-muted" }, count(nVals), ` values · ${v.attachments.length} source${v.attachments.length === 1 ? "" : "s"} · approved ${new Date(v.approval.at).toLocaleDateString()}${v.approval.residualsKept ? ` · ${v.approval.residualsKept} example value${v.approval.residualsKept === 1 ? "" : "s"} kept on purpose` : ""}`)),
     );
   } else if (a.state === "GENERATED") {
-    rep.replaceChildren(el("p", { class: "docint-muted", text: "Have a look at the drafts, then approve. If you change anything after, they're drafted again." }));
+    rep.replaceChildren(el("p", { class: "docint-muted", text: "Open each draft and check it against the information it was built from. Approve unlocks once every draft has been reviewed. If you change anything afterwards, the drafts are made again." }));
   } else rep.replaceChildren();
+  renderResiduals(v);
   const base = (n) => n.replace(/\.(pdf|docx)$/i, "");
   const pdfByBase = {};
   for (const o of shown) if (o.name.endsWith(".pdf")) pdfByBase[base(o.name)] = o;
+  const reviewable = (o) => !final && (o.name.endsWith(".docx") || !shown.some((d) => d !== o && base(d.name) === base(o.name)));
+  let pendingReview = 0;
   $("[data-tr-outputs]").replaceChildren(
-    ...shown.map((o) => {
-      // Preview uses the PDF rendition: a .pdf views itself; a .docx views its sibling.
-      const viewO = o.name.endsWith(".pdf") ? o : pdfByBase[base(o.name)];
+    ...shown.filter((o) => !(o.name.endsWith(".pdf") && shown.some((d) => d.name.endsWith(".docx") && base(d.name) === base(o.name)))).map((o) => {
+      const pdf = o.name.endsWith(".pdf") ? o : pdfByBase[base(o.name)];
+      const isDocx = o.name.endsWith(".docx");
+      const seen = tr.reviewed.has(o.id);
+      if (reviewable(o) && !seen) pendingReview++;
       const actions = [];
-      if (viewO) actions.push(el("button", { class: "btn btn-ghost", type: "button", text: "View", onclick: () => openViewer(a.id, viewO, o.name) }));
+      // A Word file is reviewed through its PDF; when none exists, through a Word preview of the same file.
+      if (pdf || isDocx) actions.push(el("button", { class: "btn btn-ghost", type: "button", "data-review": o.id, text: final ? "View" : seen ? "Review again" : "Review", onclick: () => openViewer(a.id, o, pdf ?? null) }));
       actions.push(el("a", { class: "btn btn-ghost", href: trPath(`/applications/${a.id}/artifacts/${o.id}`), text: "Download" }));
+      if (pdf && pdf !== o) actions.push(el("a", { class: "text-link", href: trPath(`/applications/${a.id}/artifacts/${pdf.id}`), text: "PDF" }));
+      const note = isDocx && o.pdfStatus && o.pdfStatus !== "ok" ? " · PDF copy unavailable, Word preview used" : "";
       return el(
         "li",
         { class: "docint-row rec-file" },
         el("span", { class: "rec-file-icon", "aria-hidden": "true", text: o.name.endsWith(".pdf") ? "PDF" : "DOC" }),
         el("span", { class: "docint-file-name", text: o.name }),
-        el("span", { class: "docint-muted", text: `${Math.max(1, Math.round(o.bytes / 1024))} KB${final ? " · verified" : ""}` }),
+        el("span", { class: "docint-muted", text: `${Math.max(1, Math.round(o.bytes / 1024))} KB${final ? " · verified" : ""}${note}${o.residualCount && !final ? ` · ${o.residualCount} example value${o.residualCount === 1 ? "" : "s"} flagged` : ""}` }),
+        !final && reviewable(o) ? el("span", { class: "docint-status", "data-status": seen ? "confirmed" : "needs_review", text: seen ? "Reviewed" : "Not reviewed" }) : null,
         el("span", { class: "rec-file-actions" }, ...actions),
       );
     }),
   );
+  const note = $("[data-tr-reviewed-note]");
+  note.hidden = final || a.state !== "GENERATED";
+  note.textContent = pendingReview ? `${pendingReview} draft${pendingReview === 1 ? "" : "s"} still to review before you can approve.` : "All drafts reviewed.";
   $("[data-tr-zip]").hidden = !final || shown.length < 2;
   $("[data-tr-zip]").href = trPath(`/applications/${a.id}/package`);
   $("[data-tr-close]").hidden = a.state !== "APPROVED";
 }
 
-// In-app document preview: render the PDF rendition in an overlay before download.
+// ---- Document review: the generated document beside the information it was built from.
 let viewerUrl = null;
-async function openViewer(appId, o, label) {
+const revokeViewerUrl = () => { if (viewerUrl) { URL.revokeObjectURL(viewerUrl); viewerUrl = null; } };
+
+function renderViewerSide() {
+  const side = $("[data-tr-viewer-side]");
+  const ds = tr.v?.data;
+  if (!ds) { side.replaceChildren(); return; }
+  const used = ds.fields.filter((f) => f.status !== "ignored" && f.type !== "list" && f.value);
+  side.replaceChildren(
+    el("h3", { class: "tr-side-h", text: "Information used" }),
+    el("p", { class: "docint-muted", text: "Select a value to see where it came from." }),
+    el("ul", { class: "tr-side-list" }, used.map((f) => el("li", {}, el("button", { type: "button", class: "tr-side-item", onclick: () => showEvidence(f, 0, $("[data-tr-viewer-evidence]")) }, el("span", { class: "tr-side-k", text: f.label }), el("span", { class: "tr-side-v", text: f.value }))))),
+    el("div", { class: "tr-evidence tr-evidence--inline", "data-tr-viewer-evidence": "" }),
+  );
+}
+
+async function openViewer(appId, doc, pdf) {
   const box = $("[data-tr-viewer]");
   const frame = $("[data-tr-viewer-frame]");
-  $("[data-tr-viewer-title]").textContent = label;
-  $("[data-tr-viewer-dl]").href = trPath(`/applications/${appId}/artifacts/${o.id}`);
+  const banner = $("[data-tr-viewer-banner]");
+  $("[data-tr-viewer-title]").textContent = doc.name;
+  $("[data-tr-viewer-dl]").href = trPath(`/applications/${appId}/artifacts/${doc.id}`);
   frame.removeAttribute("src");
+  frame.removeAttribute("srcdoc");
+  banner.hidden = true;
   box.hidden = false;
   box.dataset.loading = "true";
-  try {
-    const res = await fetch(trPath(`/applications/${appId}/artifacts/${o.id}`), { credentials: "same-origin" });
-    if (!res.ok) throw new Error(String(res.status));
-    if (viewerUrl) URL.revokeObjectURL(viewerUrl);
-    viewerUrl = URL.createObjectURL(new Blob([await res.arrayBuffer()], { type: "application/pdf" }));
-    frame.src = viewerUrl;
-  } catch {
-    frame.src = "about:blank";
-  } finally {
-    box.dataset.loading = "false";
+  renderViewerSide();
+  revokeViewerUrl();
+  let shown = false;
+  if (pdf || doc.name.endsWith(".pdf")) {
+    const target = pdf ?? doc;
+    try {
+      const res = await fetch(trPath(`/applications/${appId}/artifacts/${target.id}`), { credentials: "same-origin" });
+      if (!res.ok) throw new Error(String(res.status));
+      viewerUrl = URL.createObjectURL(new Blob([await res.arrayBuffer()], { type: "application/pdf" }));
+      frame.removeAttribute("sandbox");
+      frame.src = viewerUrl;
+      shown = true;
+    } catch { /* fall through to the Word preview */ }
   }
+  if (!shown && doc.name.endsWith(".docx")) {
+    // No PDF rendition (converter unavailable or it failed): show the Word file's own text and tables, sandboxed.
+    // Fetched with the session and shown in a sandboxed frame (no scripts, no same-origin access).
+    try {
+      const res = await fetch(trPath(`/applications/${appId}/artifacts/${doc.id}/preview`), { credentials: "same-origin" });
+      if (!res.ok) throw new Error(String(res.status));
+      const html = await res.text();
+      frame.setAttribute("sandbox", "");
+      frame.removeAttribute("src");
+      frame.srcdoc = html;
+      banner.hidden = false;
+      banner.textContent = "A PDF copy isn't available for this document, so this is a Word preview of the same file: its text and tables, without exact page layout. Download the Word file to see the final layout.";
+      shown = true;
+    } catch { /* fall through to the message below */ }
+  }
+  if (!shown) {
+    frame.src = "about:blank";
+    banner.hidden = false;
+    banner.textContent = "This document could not be previewed. Download it to review it.";
+  }
+  box.dataset.loading = "false";
+  // Opening a draft for review counts as reviewing it (the checksum is sent with the approval).
+  if (doc.kind === "draft") {
+    tr.reviewed.add(doc.id);
+    if (pdf) tr.reviewed.add(pdf.id);
+    if (tr.v) renderOutputs(tr.v);
+    updateActionButton();
+  }
+}
+function updateActionButton() {
+  const a = tr.v?.application;
+  if (!a) return;
+  const action = actionFor(a);
+  const btn = $("[data-a-action]");
+  if (action && !btn.hidden && btn.dataset.working !== "true") { btn.disabled = !!action.disabled; btn.title = action.disabled && action.why ? action.why : ""; btn.onclick = action.run; }
 }
 function closeViewer() {
   const box = $("[data-tr-viewer]");
   if (!box || box.hidden) return;
   box.hidden = true;
   $("[data-tr-viewer-frame]").removeAttribute("src");
-  if (viewerUrl) { URL.revokeObjectURL(viewerUrl); viewerUrl = null; }
+  $("[data-tr-viewer-frame]").removeAttribute("srcdoc");
+  revokeViewerUrl();
 }
 $("[data-tr-viewer-close]")?.addEventListener("click", closeViewer);
 $("[data-tr-viewer]")?.addEventListener("click", (e) => { if (e.target.closest("[data-tr-viewer]") && !e.target.closest(".tr-viewer-box")) closeViewer(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeViewer(); });
+
 async function addSources(files) {
   for (const f of files) {
     try {
@@ -651,7 +886,14 @@ async function addSources(files) {
 function wireApplications() {
   $("[data-app-tab=applications]").onclick = openApps;
   $("[data-new-app]").onclick = newApp;
-  $("[data-app-back]").onclick = openApps;
+  // Leaving an application that never got a file removes the empty record.
+  $("[data-app-back]").onclick = async () => {
+    const v = tr.v;
+    if (v && v.application.state === "CREATED" && !v.attachments.length) {
+      try { await tcall(`/applications/${v.application.id}`, { method: "DELETE" }); } catch { /* keep it */ }
+    }
+    openApps();
+  };
   const drop = $("[data-tr-drop]");
   const input = $("[data-tr-input]");
   drop.onclick = () => input.click();
@@ -666,7 +908,25 @@ function wireApplications() {
   $("[data-tr-close-btn]").onclick = () => act("/close", { method: "POST", ...jsonBody({ acknowledged: $("[data-tr-ack]").checked }) }, "Application closed.");
   $("[data-tr-cancel]").onclick = () => { if (confirm("Cancel this application? Its files are deleted after one day.")) act("/cancel", { method: "POST" }).then(() => openApps()); };
   $("[data-tr-to-templates]").onclick = openTemplates;
-  $("[data-tr-model]").onchange = () => {};
+  // Intelligence preference: stored on the application before anything is read.
+  $("[data-tr-model]").onchange = async (e) => {
+    const box = e.target;
+    try {
+      const v = await tcall(`/applications/${tr.v.application.id}/options`, { method: "PATCH", ...jsonBody({ useModel: box.checked }) });
+      tr.v = { ...tr.v, application: v.application };
+      renderApp({ ...tr.v, ...v, data: tr.v.data });
+    } catch (err) {
+      box.checked = !box.checked;
+      say(err.message, "error");
+    }
+  };
+  $("[data-a-title-input]").onchange = async (e) => {
+    try { await tcall(`/applications/${tr.v.application.id}/options`, { method: "PATCH", ...jsonBody({ title: e.target.value }) }); } catch (err) { say(err.message, "error"); }
+  };
+  $("[data-tr-use-sample]").onclick = async () => {
+    const f = new File([app.demoSource.text], app.demoSource.fileName, { type: "application/json" });
+    await addSources([f]);
+  };
 }
 
 // ------------------------------------------------------------ team and activity
@@ -711,12 +971,6 @@ function init() {
       say(err.message, "error");
     }
   };
-  if (app.poc) {
-    const so = $("[data-signout]");
-    if (so) so.hidden = true;
-    const ue = $("[data-user-email]");
-    if (ue) ue.textContent = "POC demo";
-  }
   $("[data-signout]").onclick = async () => {
     await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
     location.href = "/transform";

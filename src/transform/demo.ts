@@ -1,11 +1,18 @@
 /**
- * POC demo bootstrap for /transform. Gated by DOCINT_POC=1 (local .dev.vars only,
- * never production): signs the visitor into a shared demo firm with no email, and
- * seeds the clean demo templates. The live site, with the flag unset, returns 404
- * and keeps normal email sign-in.
+ * Demonstration workspaces for /transform.
+ *
+ * POST /api/transform/demo-workspace (signed-in users only): gives the caller a private
+ * workspace of their own, marked as a demo (short retention), seeded with synthetic
+ * templates and a synthetic source file bundled with the Worker. Nothing is shared between
+ * users or with real client workspaces, and no real client data is involved.
+ *
+ * POST /api/transform/demo (no sign-in, shared firm) is a local development convenience
+ * only. It requires DOCINT_POC=1 AND a non-production environment AND a non-production
+ * host, so it can never open on summaverick.com even if the flag leaks into production.
  */
 import type { Env, RouteDef, RouteMaker } from "../types";
 import { error, newId, nowMs, ok } from "../lib/json";
+import { getUserById } from "../db/queries";
 import { attachUserToSession, claimDeviceForUser, createUser, getUserByEmail } from "../db/queries";
 import { blobs, createOrg, orgsForUser, type TemplateDocMeta, type TemplateSchema } from "../docint/store";
 import { paths } from "../docint/vault";
@@ -15,7 +22,12 @@ import { DEMO_SOURCE, DEMO_TEMPLATES } from "./demo-assets";
 const DEMO_EMAIL = "poc@summaverick.demo";
 const DEMO_ORG = "Summaverick POC";
 
-const pocOn = (env: Env) => env.DOCINT_POC === "1";
+const pocOn = (env: Env, req?: Request) => {
+  if (env.DOCINT_POC !== "1" || env.ENVIRONMENT === "production") return false;
+  const host = req ? new URL(req.url).hostname : "localhost";
+  return host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host.endsWith(".localhost");
+};
+const DEMO_WS = "Client demonstration workspace";
 
 async function ensureUser(env: Env) {
   let u = await getUserByEmail(env.DB, DEMO_EMAIL);
@@ -71,14 +83,29 @@ async function seedTemplates(env: Env, org: string, userId: string) {
 export function transformDemoRoutes(route: RouteMaker): RouteDef[] {
   return [
     // No sign-in: attach the shared demo firm to this session and seed templates.
-    route("POST", "/api/transform/demo", async (_req, ctx) => {
-      if (!pocOn(ctx.env)) return error(404, "disabled", "Demo mode is not enabled.");
+    route("POST", "/api/transform/demo", async (req, ctx) => {
+      if (!pocOn(ctx.env, req)) return error(404, "disabled", "Demo mode is not enabled.");
       const u = await ensureUser(ctx.env);
       await attachUserToSession(ctx.env.DB, ctx.session.sessionId, u.id);
       await claimDeviceForUser(ctx.env.DB, ctx.session.deviceId, u.id);
       const org = await ensureOrg(ctx.env, u.id);
       await seedTemplates(ctx.env, org, u.id);
       return ok({ orgId: org, user: { id: u.id, email: u.email }, source: DEMO_SOURCE });
+    }),
+
+    // Authenticated, isolated demonstration workspace: one private workspace per signed-in user.
+    route("POST", "/api/transform/demo-workspace", async (_req, ctx) => {
+      if (!ctx.session.userId) return error(401, "unauthorized", "Sign in to open the demonstration workspace.");
+      const u = await getUserById(ctx.env.DB, ctx.session.userId);
+      if (!u?.email) return error(401, "unauthorized", "Sign in to open the demonstration workspace.");
+      const mine = await ctx.env.DB.prepare(`SELECT o.id FROM orgs o JOIN org_members m ON m.org_id = o.id WHERE m.user_id = ? AND o.demo = 1 AND m.role = 'owner' LIMIT 1`).bind(u.id).first<{ id: string }>();
+      let org = mine?.id;
+      if (!org) {
+        org = (await createOrg(ctx.env, DEMO_WS, u.id)).id;
+        await ctx.env.DB.prepare(`UPDATE orgs SET demo = 1 WHERE id = ?`).bind(org).run();
+      }
+      await seedTemplates(ctx.env, org, u.id);
+      return ok({ orgId: org, demo: true, source: DEMO_SOURCE, note: "Synthetic data only. This workspace is private to you and expires automatically." });
     }),
   ];
 }
