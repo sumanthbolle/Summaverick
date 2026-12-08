@@ -101,6 +101,7 @@ Every query is scoped by firm (`WHERE id = ? AND org_id = ?`). Another firm's ID
   - the format comes from the file's bytes, and the extension must match.
 - **Logs:** request lines only. The e2e test greps the server log for the test values and finds none.
 - **Model:** loopback Ollama in development, or a self-hosted server behind Cloudflare Access in production. It is never reached from the browser and has no tools.
+- **OCR:** raster pages go to an OCR engine behind one contract (`src/ocr.ts`): Apple Vision (`ocr/bin/vision-ocr`) by default on macOS, or any HTTP service set via `DOCINT_OCR_URL` (the PaddleOCR sidecar `ocr/paddle-server.py`, or a GPU-served PaddleOCR-VL). The URL engine takes priority and runs on the model server, never the browser. See `ocr/README.md`.
 - **Retention:**
   - open applications: 30 days;
   - closed: 14 days after closing;
