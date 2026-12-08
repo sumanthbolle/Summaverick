@@ -266,7 +266,7 @@ struct TopicDetailView: View {
         defer { loadingSummary = false }
         summaryError = nil
         // Writing the summary is a model run: not while the phone is too hot.
-        guard !Heat.isTooHot(ProcessInfo.processInfo.thermalState) else { summaryError = tooWarmMessage; return }
+        guard !Heat.blocksPersonRun(ProcessInfo.processInfo.thermalState) else { summaryError = tooWarmMessage; return }
         do {
             try await ModelManager.shared.loadIntoCore()   // the backend for right now (GPU in front), never left on the CPU
             guard !pipeline.isWorking else { summaryBusy = true; return }

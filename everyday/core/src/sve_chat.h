@@ -32,7 +32,7 @@ struct ChatTurn {
 // medicine answer (built in code, quoted word for word) is never handed to the model to reword.
 std::vector<ChatTurn> chat_turns(const json &messages);
 
-constexpr int kChatHistoryTokens = 1500;
+constexpr int kChatHistoryTokens = 1000;   // earlier turns in a follow-up (was 1500: less to read before the first word)
 // The earlier turns that fit budget_tokens, taken newest first and returned oldest first (contiguous, whole turns).
 // When the newest one alone is over budget, it is cut (UTF-8 safe) to fit and is the only one.
 std::vector<ChatTurn> history_window(const std::vector<ChatTurn> &earlier, int budget_tokens,

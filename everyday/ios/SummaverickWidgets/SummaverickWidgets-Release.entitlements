@@ -6,7 +6,7 @@
 <dict>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>group.com.summaverick.everyday</string>
+		<string>group.com.summaverick</string>
 	</array>
 </dict>
 </plist>

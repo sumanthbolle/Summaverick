@@ -32,11 +32,12 @@ private struct AnswerFormRequest: Identifiable {
 
 /// A short message above the question box.
 private enum AskNotice: Equatable {
-    case busy, recording, needsModel, tooWarm, micReady, holdLonger, notHeard, transcribeFailed, micFailed
+    case busy, makingWay, recording, needsModel, tooWarm, micReady, holdLonger, notHeard, transcribeFailed, micFailed
 
     var text: LocalizedStringKey {
         switch self {
         case .busy: return "I'm working on another note. Try again in a moment."
+        case .makingWay: return "Pausing the notes I'm writing. I'll answer as soon as the part in progress is done."
         case .recording: return "Recording now. Ask again after you stop."
         case .needsModel: return "I'm still getting ready"
         case .tooWarm: return "The phone is too warm. Try again when it has cooled down."
@@ -629,10 +630,8 @@ struct AskView: View {
     private var blocked: AskNotice? {
         // Live transcription needs the model, piece after piece: a question would hold it for 30-60 s.
         if LiveTranscriber.shared.liveRunning { return .recording }
-        // A note is being processed: the core is busy with it, so do not queue a question behind it.
-        if pipeline.isBusy { return .busy }
         guard models.isReady else { return .needsModel }
-        if Heat.isTooHot(ProcessInfo.processInfo.thermalState) { return .tooWarm }
+        if Heat.blocksPersonRun(ProcessInfo.processInfo.thermalState) { return .tooWarm }
         return nil
     }
 
@@ -642,7 +641,9 @@ struct AskView: View {
         generating = true   // while the kind is read, nothing else starts
         if fromField { text = "" }   // before the wait, so anything typed during it stays
         Task {
-            let instant = AskRoute.needsNoModel(await CoreEngine.shared.routeKind(q))
+            let kind = await CoreEngine.shared.routeKind(q)
+            let instant = AskRoute.needsNoModel(kind)
+            NSLog("[sve] ask: kind %@, blocked %@", kind, blocked.map { String(describing: $0) } ?? "no")
             if !instant, let why = blocked {
                 notice = why
                 generating = false
@@ -686,8 +687,10 @@ struct AskView: View {
                 if instant {
                     a = try await CoreEngine.shared.chatOnStore(messages: messages, langHint: profileLang)
                 } else {
-                    // The person first: memory work stops for the answer. Other work still running: the busy notice.
-                    guard await pipeline.yieldMemories(), !pipeline.isWorking else { notice = .busy; chats.update(id, .failed); return }
+                    // The person first: memory work stops, a note's notes step aside at their next part (makeWay).
+                    pipeline.holdForQuestion()
+                    defer { pipeline.releaseQuestion() }
+                    try await makeWay()
                     try await loadSelectedModel()   // the backend for right now (GPU in front)
                     guard !pipeline.isWorking else { notice = .busy; chats.update(id, .failed); return }
                     // A recording started during the waits above: it keeps the model.
@@ -712,6 +715,7 @@ struct AskView: View {
                         a = try await run()
                     }
                 }
+                NSLog("[sve] ask: answered (%@)", a.kind)
                 named[id] = await namedMedicines(a)
                 if let quizID = a.quizID { chats.markQuizAsked(quizID, turn: id) }
                 chats.update(id, .answered(a))
@@ -748,6 +752,17 @@ struct AskView: View {
         }
     }
 
+    /// After holdForQuestion: waits until no note work holds the model (memories stop at once, a note's notes at the end
+    /// of the piece, section or output in progress), saying so meanwhile. Throws on Stop.
+    private func makeWay() async throws {
+        _ = await pipeline.yieldMemories()
+        guard pipeline.isWorking else { return }
+        NSLog("[sve] ask: waiting for note work to step aside")
+        notice = .makingWay
+        defer { if notice == .makingWay { notice = nil } }
+        while pipeline.isWorking { try await Task.sleep(for: .milliseconds(250)) }
+    }
+
     private func loadSelectedModel() async throws {
         try await models.loadIntoCore()
     }
@@ -761,9 +776,8 @@ struct AskView: View {
     private func beginVoice() {
         guard !listening, !transcribing, !generating else { return }
         if LiveTranscriber.shared.liveRunning { notice = .recording; return }
-        if pipeline.isBusy { notice = .busy; return }
         guard models.isReady else { notice = .needsModel; return }
-        if Heat.isTooHot(ProcessInfo.processInfo.thermalState) { notice = .tooWarm; return }
+        if Heat.blocksPersonRun(ProcessInfo.processInfo.thermalState) { notice = .tooWarm; return }
         switch AVAudioApplication.shared.recordPermission {
         case .granted:
             recorder.start(in: AudioRecorder.askVoiceDirectory)
@@ -800,9 +814,10 @@ struct AskView: View {
                 transcribing = false
             }
             if LiveTranscriber.shared.liveRunning { notice = .recording; return }
-            if pipeline.isBusy { notice = .busy; return }
-            guard await pipeline.yieldMemories(), !pipeline.isWorking else { notice = .busy; return }
+            pipeline.holdForQuestion()
+            defer { pipeline.releaseQuestion() }
             do {
+                try await makeWay()
                 try await loadSelectedModel()
                 guard !pipeline.isWorking else { notice = .busy; return }
                 guard !LiveTranscriber.shared.liveRunning else { notice = .recording; return }

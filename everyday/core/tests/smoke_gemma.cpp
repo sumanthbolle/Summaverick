@@ -1042,11 +1042,11 @@ static void run_api_route(sve_ctx *ctx, Chat chat) {
         j = go(ask("What is AI?"), "AI means artificial intelligence.", "G", d1);
         expect(j["kind"] == "general", "What is AI? does not score on 'again' or 'airport'");
         ChatSink d2;
-        j = go(ask("What did Ravi say today?"), "He asked about the tap [S1].", "G", d2);
-        expect(j["kind"] == "recordings" && j["not_found"] == false, "period word stripped: Ravi today scores with no classify");
+        j = go(ask("What did Ravi say today?"), "He asked about the tap [S1].", "R", d2);
+        expect(j["kind"] == "recordings" && j["not_found"] == false, "period word stripped: Ravi today scores (classify R)");
         // A flagged piece that does not score never reaches the model.
         ChatSink d3;
-        j = go(ask("What did Ravi say about the kitchen tap?"), "He asked about the tap [S1].", "G", d3);
+        j = go(ask("What did Ravi say about the kitchen tap?"), "He asked about the tap [S1].", "R", d3);
         expect(j["kind"] == "recordings" && g_chat_prompt.find("Ravi asked about the kitchen tap") != std::string::npos &&
                g_chat_prompt.find("causes pain") == std::string::npos, "a flagged piece that does not score is stripped from the material");
         // Ordinary questions are not refused by the gate.
@@ -1149,6 +1149,7 @@ static void run_api_route(sve_ctx *ctx, Chat chat) {
         int64_t ntt = sve_note_create(ct, "Doctor visit", "en", nullptr, "x", 60);
         sve_note_set_pieces(ct, ntt, R"([{"start_sec":0,"text":"Ravi fixed the kitchen tap.","conf":0.9}])");
         g_chat_reply = "He fixed it [S1].";
+        g_classify_reply = "R";
         ChatSink stt;
         json tj = take(sve_assistant_chat(ct, ask("What did Ravi say about the kitchen tap?").dump().c_str(), nullptr, chat_text, &stt, nullptr, nullptr));
         expect(tj.is_object() && g_chat_prompt.find("Doctor") == std::string::npos && g_chat_prompt.find("Recording") != std::string::npos,
@@ -1185,13 +1186,25 @@ static void run_api_route(sve_ctx *ctx, Chat chat) {
     g_classify_reply = "G";
     ChatSink s8;
     expect(chat(ask("Which medicine helps with sleep?"), s8, nullptr)["kind"] == "medicine", "medicine is never general, even when the model would say G");
-    // A question that scores never asks the model.
-    g_classify_reply = "G";
+    // A question that scores is still sorted: R answers from the recordings ...
+    g_classify_reply = "R";
     g_chat_reply = "The walnut budget was set [S1].";
+    g_classify_calls = 0;
     ChatSink s9;
     json rec = chat(ask("What about the walnut budget"), s9, nullptr);
     expect(rec.is_object() && rec["kind"] == "recordings" && rec["not_found"] == false && !rec["sources"].empty() && rec["sources"][0]["note_id"] == a,
            "recordings: found through a stored summary (no transcript has those words), with its link");
+    expect(g_classify_calls == 1, "a question that scores is sorted too (one classify call)");
+    // ... G answers from general knowledge although a word matches (with many recordings nearly every question does).
+    g_classify_reply = "G";
+    ChatSink s9g;
+    json scored_general = chat(ask("Explain what a walnut budget is in general"), s9g, nullptr);
+    expect(scored_general.is_object() && scored_general["kind"] == "general", "a general question that shares a word with a recording: general");
+    // ... and H on a question that scores is not refused: the recordings answer it as before.
+    g_classify_reply = "H";
+    ChatSink s9h;
+    json hq = chat(ask("What about the walnut budget"), s9h, nullptr);
+    expect(hq.is_object() && hq["kind"] == "recordings", "classify H on a question that scores: recordings, not the health line");
     // The model says R: recordings.
     g_classify_reply = "R";
     ChatSink s10;

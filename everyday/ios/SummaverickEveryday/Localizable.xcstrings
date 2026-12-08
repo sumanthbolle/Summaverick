@@ -955,6 +955,16 @@
         }
       }
     },
+    "Pausing the notes I'm writing. I'll answer as soon as the part in progress is done." : {
+      "localizations" : {
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "నేను రాస్తున్న నోట్స్‌ను ఆపుతున్నాను. ఇప్పుడు రాస్తున్న భాగం పూర్తయిన వెంటనే సమాధానం ఇస్తాను."
+          }
+        }
+      }
+    },
     "Pick a day" : {
       "localizations" : {
         "te" : {
