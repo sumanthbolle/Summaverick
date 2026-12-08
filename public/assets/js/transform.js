@@ -230,7 +230,7 @@ async function tcall(path, opts = {}) {
 }
 const STATE_LABEL = { CREATED: "Adding sources", PROCESSING: "Reading", REVIEW: "Review information", TEMPLATE_SELECTION: "Choose documents", GENERATING: "Generating", GENERATED: "Drafts ready", APPROVED: "Approved", CLOSED_COMPLETE: "Closed", FAILED: "Needs attention", CANCELLED: "Cancelled" };
 const STEPS = [["Sources", ["CREATED", "PROCESSING"]], ["Review", ["REVIEW"]], ["Documents", ["TEMPLATE_SELECTION", "GENERATING"]], ["Approval", ["GENERATED"]], ["Complete", ["APPROVED", "CLOSED_COMPLETE"]]];
-const tr = { v: null, polling: false, lastState: null };
+const tr = { v: null, polling: false, lastState: null, autoPicked: false };
 
 function burstConfetti() {
   if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -293,7 +293,7 @@ async function openApps() {
             el("span", { class: "docint-status", "data-status": a.state.toLowerCase(), text: STATE_LABEL[a.state] ?? a.state }),
           ),
         )
-      : [el("li", { class: "docint-empty", text: "No applications yet. Start one with the information you have: documents, a spreadsheet export or a JSON file." })]),
+      : [el("li", { class: "docint-empty", text: "No matters yet. Start one from a share-transfer instruction, a completed form, or a data export." })]),
   );
 }
 
@@ -306,6 +306,7 @@ async function newApp() {
 }
 
 async function openApp(id) {
+  tr.autoPicked = false;
   history.replaceState(null, "", `#org=${app.org}&app=${id}`);
   try {
     const v = await tcall(`/applications/${id}`);
@@ -471,6 +472,12 @@ async function renderTemplates(v) {
   const editable = ["TEMPLATE_SELECTION", "GENERATED", "APPROVED", "FAILED"].includes(a.state);
   const { templates } = await call(orgPath("/templates"));
   const chosen = new Set(v.templates.map((t) => t.id));
+  // POC demo: offer the whole document set — pre-select every template once.
+  if (app.poc && !chosen.size && !tr.autoPicked && a.state === "TEMPLATE_SELECTION") {
+    tr.autoPicked = true;
+    const { templates: all } = await call(orgPath("/templates"));
+    if (all.length) { act("/templates", { method: "PUT", ...jsonBody({ templateIds: all.map((t) => t.id) }) }); return; }
+  }
   $("[data-tr-pick]").replaceChildren(
     ...(templates.length
       ? templates.map((t) =>
