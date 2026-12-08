@@ -41,3 +41,7 @@ DOCINT_DEV_LOGIN="1"
 
 # POC demo only (never production): no-sign-in demo mode at /transform.
 DOCINT_POC="1"
+
+# Required for the POC flag above to take effect: wrangler.jsonc sets "production", and the
+# no-sign-in /api/transform/demo route refuses to open whenever ENVIRONMENT is "production".
+ENVIRONMENT="development"

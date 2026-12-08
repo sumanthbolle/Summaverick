@@ -158,3 +158,22 @@ The ServiceNow-Transform-Map spec's acceptance criteria against the build:
 - *Transform map* — binds dataset keys to one template (`resolveMap`/`bindValues`).
 
 Firm **aliases** (`tr_aliases`, migration 0009) carry the spec's example: "Company Registration Number", "UEN" and "Entity Number" all map to one template field. An alias is *learned* when a reviewer maps a differently-named source by hand and saves, and is *offered* (as a suggestion, never auto-approved) on later applications. This keeps templates referencing one canonical key regardless of the source's wording.
+
+## Reliability and review additions (Dec 2026)
+
+- **Execution**: generation runs from the Cloudflare Queue `summaverick-transform` (binding `TRANSFORM_QUEUE`), not from the browser. Each run is a `tr_executions` row with a unique idempotency key. A consumer claims it with a conditional UPDATE (queued, or running with an expired lease), holds a 4-minute lease, and settles with a fence on `lease_owner`. Transient failures retry with backoff (10 s doubling, capped at 120 s) up to 3 attempts. Permanent errors fail at once. The cron `*/5 * * * *` (`recoverTransform`) re-queues expired leases and lost messages and fails exhausted runs. Without the binding (local dev), work runs through `waitUntil`.
+- **Data revisions**: application data is stored as immutable blobs; `data_key` and `data_revision` move together in one conditional UPDATE guarded by `updated_at` and `data_revision`. A losing edit gets 409 and its blob is deleted. A generation result computed for an older revision is discarded.
+- **Residual values**: generated drafts are scanned for values that came from the template's example customer. Approval is blocked until each finding is fixed or explicitly kept, and approval is bound to the checksums of the drafts the reviewer saw.
+- **Reading**: deterministic first. The model is called only when the option is on and the deterministic pass reports a gap. The state (off, not needed, used, unavailable, failed) is recorded per source and in run metrics.
+- **XLSX**: native adapter with `Sheet!Cell` provenance; hidden sheets off by default; .xlsm and legacy .xls are refused.
+- **Word preview**: if PDF conversion is unavailable, the review screen shows a sandboxed HTML preview of the .docx with a banner.
+- **Demo workspace**: `POST /api/transform/demo-workspace` (authenticated) creates one isolated demo organisation per user, seeded with synthetic templates, with 2-day retention.
+- **Public page**: `/products/transform` is public. `/transform` and `/api/transform/*` stay authenticated.
+
+### Deployment prerequisite
+The queue must exist before `wrangler deploy`. `.github/workflows/deploy.yml` creates it, which needs a token with Queues permission. Run migration `0010_transform_reliability.sql` as well.
+
+### Known limitations
+- Not tested on Cloudflare's real queue, with Workers AI, or with Browser Run (PDF).
+- Evidence is a text or grid excerpt, not a rendered page image. Scan/OCR evidence is not end-to-end tested.
+- Building a new template still needs a model.

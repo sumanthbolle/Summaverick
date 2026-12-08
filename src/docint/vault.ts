@@ -80,7 +80,11 @@ export const paths = {
   jobOutput: (org: string, job: string, out: string) => `docint/${org}/jobs/${job}/out/${out}.bin`,
   jobPrefix: (org: string, job: string) => `docint/${org}/jobs/${job}/`,
   appSource: (org: string, app: string, att: string) => `docint/${org}/apps/${app}/src/${att}.bin`,
+  /** Legacy single-slot dataset (applications created before revisions were immutable). */
   appData: (org: string, app: string) => `docint/${org}/apps/${app}/data.json`,
+  /** Immutable dataset revision; the key is unique per write so a losing writer can never overwrite the winner. */
+  appDataRev: (org: string, app: string, key: string) => `docint/${org}/apps/${app}/data/${key}.json`,
+  appResidual: (org: string, app: string, out: string) => `docint/${org}/apps/${app}/out/${out}.residual.json`,
   appOutput: (org: string, app: string, out: string) => `docint/${org}/apps/${app}/out/${out}.bin`,
   appPrefix: (org: string, app: string) => `docint/${org}/apps/${app}/`,
 };

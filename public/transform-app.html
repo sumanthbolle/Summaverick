@@ -36,6 +36,10 @@
             <input class="docint-input" id="firm-name" name="firm" required minlength="2" maxlength="80" placeholder="Firm name" />
             <button class="btn btn-primary" type="submit">Create workspace</button>
           </form>
+          <div class="tr-demo-offer">
+            <p class="docint-muted">Just looking? Open a private demonstration workspace with synthetic templates and a sample instruction. Nothing in it is real client data.</p>
+            <button class="btn btn-ghost" type="button" data-open-demo>Open the demonstration workspace</button>
+          </div>
         </div>
 
         <div data-app-shell hidden>
@@ -54,7 +58,8 @@
 
           <!-- Applications -->
           <div class="docint-panel" data-app-view="applications" hidden>
-            <div class="docint-panel-head"><h2>Applications</h2><div class="docint-actions" data-apps-head></div><button class="btn btn-ghost" type="button" data-new-app>New application</button></div>
+            <div class="tr-demo-banner" data-tr-demo-banner hidden><strong>Demonstration workspace.</strong> Synthetic templates and sample data only. Private to you; applications here are deleted automatically after two days.</div>
+            <div class="docint-panel-head"><h2>Applications</h2><div class="docint-actions" data-apps-head></div><button class="btn btn-primary" type="button" data-new-app>New application</button></div>
             <ul class="docint-rows" data-apps></ul>
           </div>
 
@@ -65,6 +70,8 @@
               <div class="rec-head-main">
                 <span class="rec-id docint-mono" data-a-id></span>
                 <h2 class="rec-title" data-a-title></h2>
+                <label class="visually-hidden" for="a-title-input">Application title</label>
+                <input class="docint-input rec-title-input" id="a-title-input" data-a-title-input maxlength="140" placeholder="Name this application (optional)" hidden />
                 <p class="rec-meta" data-a-meta></p>
               </div>
               <div class="rec-head-side">
@@ -77,17 +84,33 @@
 
             <div class="rec-body">
               <section class="rec-step" data-tr="sources" hidden>
-                <div class="docint-drop" data-tr-drop tabindex="0" role="button" aria-label="Add source files">
-                  <p><strong>Drop source files</strong> or <span class="text-link">choose</span></p>
-                  <p class="docint-muted">Word, PDF, scan, CSV or JSON.</p>
-                  <input type="file" multiple hidden data-tr-input accept=".docx,.pdf,.jpg,.jpeg,.png,.csv,.json" />
+                <div class="tr-upload" data-tr-upload>
+                  <div class="docint-drop tr-drop" data-tr-drop tabindex="0" role="button" aria-label="Add source files">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>
+                    <p class="tr-drop-h"><strong>Drop what you have</strong> or <span class="text-link">choose files</span></p>
+                    <p class="docint-muted">Instructions, forms, spreadsheets, scans or exports. Word, Excel, PDF, JPEG/PNG, CSV, JSON. Up to 10 files, 10 MiB each.</p>
+                    <input type="file" multiple hidden data-tr-input accept=".docx,.xlsx,.pdf,.jpg,.jpeg,.png,.csv,.json" />
+                  </div>
+                  <label class="tr-intel">
+                    <input type="checkbox" data-tr-model />
+                    <span><strong>Use AI only when needed</strong><span class="docint-muted" data-tr-model-hint>Off: every file is read by fixed rules, so results are repeatable. On: files are still read by rules first; AI is asked only about files where the rules find too little. If AI is unavailable, the rule-based result is kept.</span></span>
+                  </label>
                 </div>
-                <label class="docint-check"><input type="checkbox" data-tr-model checked /> Read documents that don't follow a fixed layout</label>
-                <ul class="docint-rows" data-tr-sources></ul>
+                <ul class="docint-rows tr-sources" data-tr-sources></ul>
+                <div class="tr-sample" data-tr-sample hidden>
+                  <p class="docint-muted">Demonstration workspace: start from a sample share-transfer instruction.</p>
+                  <button class="btn btn-ghost" type="button" data-tr-use-sample>Use the sample instruction</button>
+                </div>
+                <div class="tr-working" data-tr-working hidden role="status" aria-live="polite"><span class="tr-spinner" aria-hidden="true"></span><span data-tr-working-text></span></div>
               </section>
 
               <section class="rec-step" data-tr="review" hidden>
-                <div data-tr-data class="tr-review"></div>
+                <div class="tr-split">
+                  <div data-tr-data class="tr-review"></div>
+                  <aside class="tr-evidence" data-tr-evidence aria-label="Source evidence" aria-live="polite">
+                    <p class="docint-muted" data-tr-evidence-empty>Select a value to see exactly where it came from.</p>
+                  </aside>
+                </div>
                 <form class="tr-add" data-tr-add>
                   <input class="docint-input" name="label" required maxlength="80" placeholder="Add a field" />
                   <input class="docint-input" name="value" maxlength="400" placeholder="Value (optional)" />
@@ -103,7 +126,9 @@
 
               <section class="rec-step" data-tr="outputs" hidden>
                 <div data-tr-report></div>
+                <div class="tr-residuals" data-tr-residuals hidden></div>
                 <ul class="docint-rows" data-tr-outputs></ul>
+                <p class="docint-muted tr-reviewed-note" data-tr-reviewed-note hidden></p>
                 <div class="docint-actions" data-tr-dl-actions>
                   <a class="btn btn-primary" data-tr-zip hidden>Download all (ZIP)</a>
                 </div>
@@ -116,9 +141,9 @@
             <button type="button" class="text-link docint-danger rec-cancel" data-tr-cancel>Cancel application</button>
           </div>
 
-          <!-- Document preview -->
+          <!-- Document review: the generated document beside the information it was built from -->
           <div class="tr-viewer" data-tr-viewer hidden>
-            <div class="tr-viewer-box">
+            <div class="tr-viewer-box tr-viewer-box--wide" role="dialog" aria-modal="true" aria-label="Document review">
               <div class="tr-viewer-head">
                 <span class="docint-file-name" data-tr-viewer-title></span>
                 <span class="tr-viewer-head-actions">
@@ -126,7 +151,11 @@
                   <button type="button" class="btn btn-ghost" data-tr-viewer-close aria-label="Close preview">Close</button>
                 </span>
               </div>
-              <iframe class="tr-viewer-frame" data-tr-viewer-frame title="Document preview"></iframe>
+              <p class="tr-viewer-banner" data-tr-viewer-banner hidden role="status"></p>
+              <div class="tr-viewer-split">
+                <iframe class="tr-viewer-frame" data-tr-viewer-frame title="Document preview"></iframe>
+                <aside class="tr-viewer-side" data-tr-viewer-side aria-label="Information used in this document"></aside>
+              </div>
             </div>
           </div>
 

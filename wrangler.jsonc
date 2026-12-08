@@ -19,7 +19,7 @@
       "/interviews*", "/search*",
       "/article/*",
       // Corporate pretty paths with no file of their own (src/index.ts PAGES).
-      "/products/everyday", "/technology/connectors",
+      "/products/everyday", "/products/transform", "/technology/connectors",
       "/admin/*",
       // Every API route is the Worker's (without this, /api/* fell through to the 404 page).
       "/api/*",
@@ -56,9 +56,15 @@
   "r2_buckets": [
     { "binding": "BODIES", "bucket_name": "summaverick-content" }
   ],
+  // Transform work queue. The queue must exist before deploy: `wrangler queues create summaverick-transform`.
+  // Terminal failure is recorded in D1 (state machine), so no dead-letter queue is declared.
+  "queues": {
+    "producers": [{ "binding": "TRANSFORM_QUEUE", "queue": "summaverick-transform" }],
+    "consumers": [{ "queue": "summaverick-transform", "max_batch_size": 1, "max_batch_timeout": 1, "max_retries": 5 }]
+  },
   "triggers": {
-    // 01:00 SGT nightly D1 export -> R2 backups/. 02:00 SGT UPSC retention sweep.
-    "crons": ["0 17 * * *", "0 18 * * *"]
+    // 01:00 SGT nightly D1 export -> R2 backups/. 02:00 SGT UPSC retention sweep. Every 5 min: Transform lease recovery.
+    "crons": ["0 17 * * *", "0 18 * * *", "*/5 * * * *"]
   },
   "vars": {
     "ENVIRONMENT": "production",

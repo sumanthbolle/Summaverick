@@ -12,7 +12,11 @@
  */
 import { createHash } from "node:crypto";
 import type { FieldSuggestion } from "./discovery.ts";
+import type { DocumentIR } from "./docx.ts";
+import { colLetters, gridWindow, textEvidence, type Evidence } from "./evidence.ts";
 import type { Field, ApprovedRepeat } from "./workspace.ts";
+
+export type { Evidence } from "./evidence.ts";
 
 // ---------------------------------------------------------------- dataset
 
@@ -25,6 +29,8 @@ export interface Observation {
   location: string;
   text: string;
   method: "native" | "pattern" | "model" | "comparison" | "structured";
+  /** Short excerpt around the value (passage, page, worksheet window) for click-through evidence. */
+  context?: Evidence;
 }
 
 export type FieldStatus = "observed" | "conflict" | "confirmed" | "edited" | "ignored" | "unresolved";
@@ -42,6 +48,8 @@ export interface DatasetField {
   provenance: "retrieved" | "manual" | "resolved_conflict";
   /** List columns (for type "list"). */
   columns?: string[];
+  /** For list fields read from a worksheet: the cell reference of every value, row by row (parallel to `value`). */
+  rowRefs?: string[][];
 }
 
 export interface Dataset {
@@ -70,11 +78,11 @@ function typeOf(t: string): DataType {
 export interface SourceResult {
   attachmentId: string;
   fileName: string;
-  fields: { key: string; label: string; type: string; value: string | null; location: string; method: Observation["method"]; rows?: Record<string, string>[]; columns?: string[] }[];
+  fields: { key: string; label: string; type: string; value: string | null; location: string; method: Observation["method"]; rows?: Record<string, string>[]; columns?: string[]; rowRefs?: string[][]; context?: Evidence }[];
 }
 
 /** Discovery output → source result (values are the example text the document holds). */
-export function fromDiscovery(attachmentId: string, fileName: string, suggestions: FieldSuggestion[]): SourceResult {
+export function fromDiscovery(attachmentId: string, fileName: string, suggestions: FieldSuggestion[], ir?: DocumentIR): SourceResult {
   return {
     attachmentId,
     fileName,
@@ -93,6 +101,7 @@ export function fromDiscovery(attachmentId: string, fileName: string, suggestion
         value: isPlaceholder ? null : text.trim(),
         location: slot ? (o.anchor as { blankSlotId: string }).blankSlotId : `${(o.anchor as { blockId: string }).blockId}[${(o.anchor as { start: number }).start}:${(o.anchor as { end: number }).end}]`,
         method: s.provenance === "model" ? "model" : s.provenance === "native" ? "native" : s.provenance === "comparison" ? "comparison" : "pattern",
+        ...(ir ? { context: textEvidence(ir, slot ? (o.anchor as { blankSlotId: string }).blankSlotId : (o.anchor as { blockId: string }).blockId, slot ? undefined : (o.anchor as { start: number }).start, slot ? undefined : (o.anchor as { end: number }).end) } : {}),
       };
     }),
   };
@@ -110,7 +119,7 @@ export function buildDataset(results: SourceResult[], revision = 1): Dataset {
   for (const r of results) {
     for (const f of r.fields) {
       const key = normKey(f.key) || normKey(f.label) || `field_${++n}`;
-      const obs: Observation = { attachmentId: r.attachmentId, fileName: r.fileName, location: f.location, text: f.value ?? "", method: f.method };
+      const obs: Observation = { attachmentId: r.attachmentId, fileName: r.fileName, location: f.location, text: f.value ?? "", method: f.method, ...(f.context ? { context: f.context } : {}) };
       const existing = byKey.get(key);
       if (!existing) {
         byKey.set(key, {
@@ -123,6 +132,7 @@ export function buildDataset(results: SourceResult[], revision = 1): Dataset {
           observations: [obs],
           provenance: "retrieved",
           ...(f.columns ? { columns: f.columns } : {}),
+          ...(f.rowRefs ? { rowRefs: f.rowRefs } : {}),
         });
         continue;
       }
@@ -202,14 +212,15 @@ export function csvSource(attachmentId: string, fileName: string, text: string):
   if (rows.length < 2) throw new Error("The CSV needs a header row and at least one data row.");
   const head = rows[0]!.map((h, i) => h.trim() || `column_${i + 1}`);
   const data = rows.slice(1);
+  const gridAt = (row: number, col: number) => gridWindow((r, c) => (r === 1 ? head[c] : data[r - 2]?.[c]) ?? "", data.length + 1, head.length - 1, { row, col }, 2, 3);
   if (data.length === 1) {
-    return { attachmentId, fileName, fields: head.map((h, i) => ({ key: h, label: h, type: guess(data[0]![i] ?? ""), value: (data[0]![i] ?? "").trim() || null, location: `row 2, column ${i + 1}`, method: "structured" as const })) };
+    return { attachmentId, fileName, fields: head.map((h, i) => ({ key: h, label: h, type: guess(data[0]![i] ?? ""), value: (data[0]![i] ?? "").trim() || null, location: `row 2, column ${i + 1}`, method: "structured" as const, context: { cell: `${colLetters(i)}2`, grid: gridAt(2, i) } })) };
   }
   const listKey = fileName.replace(/\.[^.]+$/, "");
   return {
     attachmentId,
     fileName,
-    fields: [{ key: listKey, label: listKey.replace(/[_-]+/g, " "), type: "list", value: null, location: `rows 2–${data.length + 1}`, method: "structured", rows: data.map((r) => Object.fromEntries(head.map((h, i) => [h, (r[i] ?? "").trim()]))), columns: head }],
+    fields: [{ key: listKey, label: listKey.replace(/[_-]+/g, " "), type: "list", value: null, location: `rows 2–${data.length + 1}`, method: "structured", rows: data.map((r) => Object.fromEntries(head.map((h, i) => [h, (r[i] ?? "").trim()]))), columns: head, rowRefs: data.map((_, ri) => head.map((__, ci) => `${colLetters(ci)}${ri + 2}`)), context: { grid: gridAt(2, 0) } }],
   };
 }
 
