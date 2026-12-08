@@ -543,22 +543,63 @@ function renderOutputs(v) {
   } else if (a.state === "GENERATED") {
     rep.replaceChildren(el("p", { class: "docint-muted", text: "Review the drafts below, then Approve. Any later change discards them." }));
   } else rep.replaceChildren();
+  const base = (n) => n.replace(/\.(pdf|docx)$/i, "");
+  const pdfByBase = {};
+  for (const o of shown) if (o.name.endsWith(".pdf")) pdfByBase[base(o.name)] = o;
   $("[data-tr-outputs]").replaceChildren(
-    ...shown.map((o) =>
-      el(
+    ...shown.map((o) => {
+      // Preview uses the PDF rendition: a .pdf views itself; a .docx views its sibling.
+      const viewO = o.name.endsWith(".pdf") ? o : pdfByBase[base(o.name)];
+      const actions = [];
+      if (viewO) actions.push(el("button", { class: "btn btn-ghost", type: "button", text: "View", onclick: () => openViewer(a.id, viewO, o.name) }));
+      actions.push(el("a", { class: "btn btn-ghost", href: trPath(`/applications/${a.id}/artifacts/${o.id}`), text: "Download" }));
+      return el(
         "li",
         { class: "docint-row rec-file" },
         el("span", { class: "rec-file-icon", "aria-hidden": "true", text: o.name.endsWith(".pdf") ? "PDF" : "DOC" }),
         el("span", { class: "docint-file-name", text: o.name }),
         el("span", { class: "docint-muted", text: `${Math.max(1, Math.round(o.bytes / 1024))} KB${final ? " · verified" : ""}` }),
-        el("a", { class: "btn btn-ghost", href: trPath(`/applications/${a.id}/artifacts/${o.id}`), text: "Download" }),
-      ),
-    ),
+        el("span", { class: "rec-file-actions" }, ...actions),
+      );
+    }),
   );
   $("[data-tr-zip]").hidden = !final || shown.length < 2;
   $("[data-tr-zip]").href = trPath(`/applications/${a.id}/package`);
   $("[data-tr-close]").hidden = a.state !== "APPROVED";
 }
+
+// In-app document preview: render the PDF rendition in an overlay before download.
+let viewerUrl = null;
+async function openViewer(appId, o, label) {
+  const box = $("[data-tr-viewer]");
+  const frame = $("[data-tr-viewer-frame]");
+  $("[data-tr-viewer-title]").textContent = label;
+  $("[data-tr-viewer-dl]").href = trPath(`/applications/${appId}/artifacts/${o.id}`);
+  frame.removeAttribute("src");
+  box.hidden = false;
+  box.dataset.loading = "true";
+  try {
+    const res = await fetch(trPath(`/applications/${appId}/artifacts/${o.id}`), { credentials: "same-origin" });
+    if (!res.ok) throw new Error(String(res.status));
+    if (viewerUrl) URL.revokeObjectURL(viewerUrl);
+    viewerUrl = URL.createObjectURL(new Blob([await res.arrayBuffer()], { type: "application/pdf" }));
+    frame.src = viewerUrl;
+  } catch {
+    frame.src = "about:blank";
+  } finally {
+    box.dataset.loading = "false";
+  }
+}
+function closeViewer() {
+  const box = $("[data-tr-viewer]");
+  if (!box || box.hidden) return;
+  box.hidden = true;
+  $("[data-tr-viewer-frame]").removeAttribute("src");
+  if (viewerUrl) { URL.revokeObjectURL(viewerUrl); viewerUrl = null; }
+}
+$("[data-tr-viewer-close]")?.addEventListener("click", closeViewer);
+$("[data-tr-viewer]")?.addEventListener("click", (e) => { if (e.target.closest("[data-tr-viewer]") && !e.target.closest(".tr-viewer-box")) closeViewer(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeViewer(); });
 async function addSources(files) {
   for (const f of files) {
     try {

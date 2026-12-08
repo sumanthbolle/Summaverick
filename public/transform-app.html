@@ -116,6 +116,20 @@
             <button type="button" class="text-link docint-danger rec-cancel" data-tr-cancel>Cancel application</button>
           </div>
 
+          <!-- Document preview -->
+          <div class="tr-viewer" data-tr-viewer hidden>
+            <div class="tr-viewer-box">
+              <div class="tr-viewer-head">
+                <span class="docint-file-name" data-tr-viewer-title></span>
+                <span class="tr-viewer-head-actions">
+                  <a class="btn btn-ghost" data-tr-viewer-dl>Download</a>
+                  <button type="button" class="btn btn-ghost" data-tr-viewer-close aria-label="Close preview">Close</button>
+                </span>
+              </div>
+              <iframe class="tr-viewer-frame" data-tr-viewer-frame title="Document preview"></iframe>
+            </div>
+          </div>
+
           <!-- Templates -->
           <div class="docint-panel" data-app-view="templates" hidden>
             <div class="docint-panel-head"><h2>Templates</h2><button class="btn btn-primary" type="button" data-new-template>New template</button></div>
