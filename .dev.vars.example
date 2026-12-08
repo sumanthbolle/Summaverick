@@ -24,3 +24,20 @@ PUBLIC_ORIGIN="http://localhost:8787"
 
 # Email address magic links are sent from (must be a verified Resend sender)
 MAGIC_LINK_FROM="login@summaverick.com"
+
+# Live document-intelligence demo (local only). Start the service with the same secret:
+#   DOCINT_SHARED_SECRET=... node services/document-intelligence/src/server.ts
+DOCINT_SERVICE_URL="http://127.0.0.1:8790"
+DOCINT_SHARED_SECRET=""
+
+# Hosted Document Intelligence (/document-intelligence/app) in local development:
+#   DOCINT_DATA_KEY: base64 of 32+ random bytes (`openssl rand -base64 32`); encrypts stored documents.
+#   DOCINT_OLLAMA_URL: loopback Ollama used instead of Workers AI while developing.
+DOCINT_DATA_KEY=""
+DOCINT_OLLAMA_URL="http://127.0.0.1:11434"
+
+# Local development only: sign in without email (the page follows the link directly). Never set in production.
+DOCINT_DEV_LOGIN="1"
+
+# POC demo only (never production): no-sign-in demo mode at /transform.
+DOCINT_POC="1"

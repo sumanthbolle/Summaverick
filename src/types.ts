@@ -11,6 +11,10 @@ export interface Env {
   DB: D1Database;
   CONFIG: KVNamespace;
   BODIES: R2Bucket;
+  /** Workers AI (Document Intelligence model). Absent in plain local dev. */
+  AI?: Ai;
+  /** Browser Run (PDF copies of generated documents). */
+  BROWSER?: { quickAction(action: "pdf", options: { html: string; pdfOptions?: Record<string, unknown> }): Promise<Response> };
 
   // Plain vars (wrangler.jsonc `vars`)
   ENVIRONMENT: string;
@@ -27,6 +31,25 @@ export interface Env {
   PERPLEXITY_WIRE?: string;
   UPSC_PUBLISH_TOKEN?: string;
   SESSION_SECRET?: string;
+  /** Local live document demo only (.dev.vars): the presenter-hosted service and its proxy secret. */
+  DOCINT_SERVICE_URL?: string;
+  DOCINT_SHARED_SECRET?: string;
+  /** Hosted Document Intelligence: base64 key (32+ random bytes) that encrypts every stored document. */
+  DOCINT_DATA_KEY?: string;
+  /** Optional model override (default @cf/google/gemma-4-26b-a4b-it on Workers AI). */
+  DOCINT_MODEL?: string;
+  /** Self-hosted model server (Ollama behind Cloudflare Tunnel + Access): HTTPS URL and Access service token. */
+  DOCINT_MODEL_URL?: string;
+  /** Local development only: "1" returns the sign-in link to the page instead of emailing it. */
+  DOCINT_DEV_LOGIN?: string;
+  /** POC demo only (never production): "1" enables no-sign-in demo mode at /transform. */
+  DOCINT_POC?: string;
+  DOCINT_MODEL_ACCESS_ID?: string;
+  DOCINT_MODEL_ACCESS_SECRET?: string;
+  /** Local development only: loopback Ollama URL used when no AI binding is present. */
+  DOCINT_OLLAMA_URL?: string;
+  /** Sender for Document Intelligence emails (defaults to MAGIC_LINK_FROM). */
+  DOCINT_MAIL_FROM?: string;
   RESEND_API_KEY?: string;
 }
 

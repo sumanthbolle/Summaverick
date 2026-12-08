@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p services/document-intelligence",
     "test": "vitest run",
     "test:watch": "vitest",
     "migrate:local": "wrangler d1 migrations apply summaverick --local",
@@ -22,10 +22,16 @@
     "brand:assets": "node scripts/build-brand-assets.mjs",
     "brand:apply": "node scripts/apply-brand.mjs",
     "verify": "node scripts/verify.mjs",
-    "verify:ui": "node scripts/verify/homepage.mjs && node scripts/verify/responsive.mjs && node scripts/verify/journeys.mjs"
+    "verify:ui": "node scripts/verify/homepage.mjs && node scripts/verify/responsive.mjs && node scripts/verify/journeys.mjs",
+    "docint": "node services/document-intelligence/src/server.ts",
+    "dev:local": "node scripts/dev-local.mjs --port 8799"
   },
   "dependencies": {
-    "@simplewebauthn/server": "^13.1.1"
+    "@simplewebauthn/server": "^13.1.1",
+    "@xmldom/xmldom": "0.9.8",
+    "fflate": "0.8.2",
+    "pdf-lib": "1.17.1",
+    "unpdf": "2.2.0"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250620.0",
@@ -37,7 +43,7 @@
     "playwright-core": "1.65.2",
     "typescript": "^5.5.4",
     "vitest": "^2.0.5",
-    "wrangler": "^4.20.0"
+    "wrangler": "^4.165.0"
   },
   "packageManager": "pnpm@10.33.0",
   "pnpm": {

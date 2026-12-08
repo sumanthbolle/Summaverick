@@ -15,6 +15,11 @@ import { adminRoutes } from "./routes/admin";
 import { researchRoutes } from "./routes/research";
 import { chatRoutes } from "./routes/chat";
 import { contactRoutes } from "./routes/contact";
+import { documentIntelligence } from "./routes/document-intelligence";
+import { docintRoutes } from "./docint/api";
+import { publicRoutes as docintPublicRoutes } from "./docint/public";
+import { transformRoutes } from "./transform/api";
+import { transformDemoRoutes } from "./transform/demo";
 import { runScheduled } from "./scheduled";
 import { RETIRED_ARTICLE_SLUGS } from "./retired-articles";
 
@@ -34,6 +39,9 @@ const PAGES: Record<string, string> = {
   "/research": "/research.html",
   "/ask-summaverick": "/ask-summaverick.html",
   "/learn": "/learn.html",
+  "/document-intelligence": "/document-intelligence.html",
+  "/document-intelligence/app": "/docint-app",
+  "/transform": "/transform-app",
 };
 
 /** Retired paths → their permanent home. The query string is kept, so an old
@@ -64,6 +72,10 @@ const ROUTES: RouteDef[] = [
   ...researchRoutes(route),
   ...chatRoutes(route),
   ...contactRoutes(route),
+  ...docintRoutes(route),
+  ...docintPublicRoutes(route),
+  ...transformRoutes(route),
+  ...transformDemoRoutes(route),
 ];
 
 /** Match a path against a pattern, capturing :params. */
@@ -128,6 +140,16 @@ export default {
         if (staticRes.status !== 404) return staticRes;
         return env.ASSETS.fetch(new Request(new URL("/article", url.origin), req));
       }
+      // Client questionnaire and signing pages: /document-intelligence/{q,sign}/<token>.
+      if (/^\/document-intelligence\/(q|sign)\/[\w-]{20,100}$/.test(path)) {
+        const page = path.includes("/sign/") ? "/docint-sign" : "/docint-q"; // asset path without .html: the .html form redirects and drops the token
+        const res = await env.ASSETS.fetch(new Request(new URL(page, url.origin), req));
+        const headers = new Headers(res.headers);
+        headers.set("referrer-policy", "no-referrer"); // the token never leaves in a Referer
+        headers.set("x-robots-tag", "noindex, nofollow");
+        headers.set("cache-control", "no-store");
+        return new Response(res.body, { status: res.status, headers });
+      }
       const asset = PAGES[path];
       if (asset) {
         const assetUrl = new URL(asset, url.origin);
@@ -138,6 +160,10 @@ export default {
 
     // Health check must not depend on session/app tables (it runs before any
     // migration during bring-up) — answer it directly.
+    if (url.pathname.startsWith("/api/document-intelligence/")) {
+      return documentIntelligence(req, env);
+    }
+
     if (url.pathname === "/api/health" && req.method === "GET") {
       let db = "unknown";
       try {

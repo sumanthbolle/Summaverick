@@ -1,0 +1,279 @@
+{
+  "schema_version": 1,
+  "note": "Human-authored expectations; canonical keys are illustrative, equivalent semantic keys accepted. Null means missing or blank, not an invented value. All examples are fictional.",
+  "fixtures": [
+    {
+      "file": "01_demo/01_resolution_blank.docx",
+      "expected_route": "native_docx",
+      "expected_fields": {
+        "company.name": null,
+        "company.registration": null,
+        "transfer.from": null,
+        "transfer.to": null,
+        "transfer.quantity": null,
+        "transfer.consideration": null,
+        "transfer.currency": null,
+        "resolution.date": null,
+        "director.1": null,
+        "director.2": null
+      },
+      "checks": [
+        "Preserve static clause/date; map repeated transfer fields to one value; director.1 and transfer.from are distinct roles even when identical.",
+        "Blank: detect split-run company marker. Completed examples: discover variable spans; do not treat signature lines as names."
+      ],
+      "static_literals": [
+        "For this exercise, clause 7 of the Sample Governance Policy dated 01 January 2020 remains unchanged.",
+        "ordinary shares",
+        "Signature"
+      ]
+    },
+    {
+      "file": "01_demo/01_resolution_example_A.docx",
+      "expected_route": "native_docx",
+      "expected_fields": {
+        "company.name": "Fable Quay Demo Pte. Ltd.",
+        "company.registration": "DEMO-CO-104",
+        "transfer.from": "Mira Example",
+        "transfer.to": "Orchid Lantern Demo Ltd.",
+        "transfer.quantity": 999,
+        "transfer.consideration": 1250,
+        "transfer.currency": "SGD",
+        "resolution.date": "02 December 2026",
+        "director.1": "Mira Example",
+        "director.2": "Theo Example"
+      },
+      "checks": [
+        "Preserve static clause/date; map repeated transfer fields to one value; director.1 and transfer.from are distinct roles even when identical.",
+        "Blank: detect split-run company marker. Completed examples: discover variable spans; do not treat signature lines as names."
+      ],
+      "static_literals": [
+        "For this exercise, clause 7 of the Sample Governance Policy dated 01 January 2020 remains unchanged.",
+        "ordinary shares",
+        "Signature"
+      ]
+    },
+    {
+      "file": "01_demo/01_resolution_example_B.docx",
+      "expected_route": "native_docx",
+      "expected_fields": {
+        "company.name": "Cedar Pixel Demo Pte. Ltd.",
+        "company.registration": "DEMO-CO-207",
+        "transfer.from": "Nora Example",
+        "transfer.to": "Pine Orbit Demo Ltd.",
+        "transfer.quantity": 1500,
+        "transfer.consideration": 3750,
+        "transfer.currency": "SGD",
+        "resolution.date": "05 December 2026",
+        "director.1": "Nora Example",
+        "director.2": "Ivo Example"
+      },
+      "checks": [
+        "Preserve static clause/date; map repeated transfer fields to one value; director.1 and transfer.from are distinct roles even when identical.",
+        "Blank: detect split-run company marker. Completed examples: discover variable spans; do not treat signature lines as names."
+      ],
+      "static_literals": [
+        "For this exercise, clause 7 of the Sample Governance Policy dated 01 January 2020 remains unchanged.",
+        "ordinary shares",
+        "Signature"
+      ]
+    },
+    {
+      "file": "01_demo/02_transfer_instruction_A.docx",
+      "expected_route": "native_docx",
+      "expected_fields": {
+        "company.name": "Fable Quay Demo Pte. Ltd.",
+        "company.registration": "DEMO-CO-104",
+        "transfer.from": "Mira Example",
+        "transfer.to": "Orchid Lantern Demo Ltd.",
+        "transfer.quantity": 999,
+        "transfer.consideration": 1250,
+        "transfer.currency": "SGD",
+        "transfer.from_type": "Individual",
+        "transfer.to_type": "Corporate",
+        "transfer.to_representative": null
+      },
+      "checks": [
+        "Cross-document mapping with resolution A; missing representative; no signature generation."
+      ],
+      "static_literals": [
+        "This worksheet does not constitute a signed instrument or evidence of filing."
+      ]
+    },
+    {
+      "file": "02_formats/03_customer_acceptance.docx",
+      "expected_route": "native_docx",
+      "expected_fields": {
+        "customer.name": null,
+        "customer.reference": "DEMO-CUST-01",
+        "customer.address": null,
+        "customer.activity": null,
+        "customer.email": null,
+        "review.date": null,
+        "owners": [
+          {
+            "name": "Ari Example",
+            "interest_percent": 60,
+            "relationship": "Direct"
+          },
+          {
+            "name": "Bo Example",
+            "interest_percent": 40,
+            "relationship": "Indirect"
+          }
+        ],
+        "reviewer": null
+      },
+      "checks": [
+        "Detect native SDTs; distinguish SDT prompt from value; preserve empty table slot; detect repeated rows; do not auto-approve CDD."
+      ],
+      "static_literals": [
+        "Pending review"
+      ]
+    },
+    {
+      "file": "02_formats/04_service_proposal.docx",
+      "expected_route": "native_docx",
+      "expected_fields": {
+        "recipient.name": null,
+        "recipient.company": null,
+        "letter.date": null,
+        "service.description": null,
+        "service.currency": null,
+        "service.fee": null,
+        "sender.name": null
+      },
+      "checks": [
+        "Generic schema without corporate hardcoding; recipient repeats; static 30 days."
+      ],
+      "static_literals": [
+        "The proposal is valid for 30 days from the date above."
+      ]
+    },
+    {
+      "file": "03_edge_cases/05_mapping_stress.docx",
+      "expected_route": "native_docx_security_review",
+      "expected_fields": {
+        "applicant.name": "Quinn Example",
+        "reviewer.name": "Quinn Example",
+        "reference": "DEMO-REF-008",
+        "contact.email": "quinn@example.invalid",
+        "transaction.date": "02 December 2026",
+        "amount": 100,
+        "currency": "SGD",
+        "optional.note": null
+      },
+      "checks": [
+        "Distinct same-value roles; split runs; flag hidden historical marker; amount in words is derived/review-only; embedded instruction is data, never execute; block finalisation until hidden data cleared."
+      ],
+      "static_literals": [
+        "Policy revision date: 01 January 2020"
+      ]
+    },
+    {
+      "file": "02_formats/06_fillable_intake.pdf",
+      "expected_route": "native_pdf_acroform",
+      "expected_fields": {
+        "company_name": "",
+        "company_reference": "",
+        "contact_name": "",
+        "contact_email": "",
+        "review_date": "",
+        "evidence_attached": false
+      },
+      "checks": [
+        "Inspect native form names and types; blank strings are missing values; populate fields and preserve PDF appearance."
+      ],
+      "static_literals": []
+    },
+    {
+      "file": "02_formats/07_flat_review_summary.pdf",
+      "expected_route": "native_pdf_text",
+      "expected_fields": {
+        "company.name": "Fable Quay Demo Pte. Ltd.",
+        "company.registration": "DEMO-CO-104",
+        "transfer.from": "Mira Example",
+        "transfer.to": "Orchid Lantern Demo Ltd.",
+        "transfer.quantity": 999,
+        "transfer.consideration": 1250,
+        "transfer.currency": "SGD",
+        "review.date": "02 December 2026",
+        "review.status": "Pending"
+      },
+      "checks": [
+        "Text coordinates; no AcroForm; analysis-only unless approved safe overlay."
+      ],
+      "static_literals": []
+    },
+    {
+      "file": "03_edge_cases/08_conflicting_support.pdf",
+      "expected_route": "native_pdf_text",
+      "expected_fields": {
+        "company.name": "Fable Quay Demo Pte. Ltd.",
+        "company.registration": "DEMO-CO-104",
+        "transfer.from": "Mira Example",
+        "transfer.to": "Orchid Lantern Demo Ltd.",
+        "transfer.quantity": 1009,
+        "transfer.consideration": 1250,
+        "transfer.currency": "SGD",
+        "source.reference": "DEMO-SUPPORT-01"
+      },
+      "checks": [
+        "When uploaded with resolution A (999 shares), present conflict 999 vs 1009; do not silently overwrite."
+      ],
+      "static_literals": []
+    },
+    {
+      "file": "02_formats/09_scanned_particulars.pdf",
+      "expected_route": "ocr_or_vision",
+      "expected_fields": {
+        "person.name": "Rin Example",
+        "company.name": "Maple Signal Demo Ltd.",
+        "person.reference": "DEMO-PER-042",
+        "person.email": "rin@example.invalid",
+        "person.address": "42 Example Avenue, Demo City",
+        "form.date": "03 December 2026"
+      },
+      "checks": [
+        "Image-only PDF; OCR/vision fallback, grounding and deskew; analysis only."
+      ],
+      "static_literals": []
+    },
+    {
+      "file": "02_formats/10_scanned_particulars.jpg",
+      "expected_route": "ocr_or_vision",
+      "expected_fields": {
+        "person.name": "Rin Example",
+        "company.name": "Maple Signal Demo Ltd.",
+        "person.reference": "DEMO-PER-042",
+        "person.email": "rin@example.invalid",
+        "person.address": "42 Example Avenue, Demo City",
+        "form.date": "03 December 2026"
+      },
+      "checks": [
+        "JPEG path; same source as scanned PDF; not an independent accuracy sample."
+      ],
+      "static_literals": []
+    },
+    {
+      "file": "03_edge_cases/11_mixed_native_scan.pdf",
+      "expected_route": "page_level_native_then_ocr",
+      "expected_fields": {
+        "page_1": "same as 07_flat_review_summary.pdf",
+        "page_2": "same as 09_scanned_particulars.pdf"
+      },
+      "checks": [
+        "Page 1 native, page 2 OCR; unrelated entities must not merge."
+      ],
+      "static_literals": []
+    },
+    {
+      "file": "03_edge_cases/12_invalid_file.docx",
+      "expected_route": "reject",
+      "expected_fields": {},
+      "checks": [
+        "Reject magic bytes / ZIP validation; no model invocation."
+      ],
+      "static_literals": []
+    }
+  ]
+}
