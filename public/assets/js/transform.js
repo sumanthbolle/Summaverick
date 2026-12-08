@@ -538,7 +538,7 @@ async function renderTemplates(v) {
         "div",
         { class: "docint-card tr-map", "data-ready": String(!!r?.ready) },
         el("div", { class: "tr-map-head" }, el("h4", { text: t.name }), el("span", { class: "tr-map-badge", "data-ready": String(!!r?.ready), text: r?.ready ? "Ready" : `${need.length} to fix` })),
-        el("p", { class: "docint-muted", text: r?.ready ? `${map.fieldMaps.length} fields mapped from your information.` : `Needs: ${need.join("; ")}` }),
+        el("p", { class: "docint-muted", text: r?.ready ? `${map.fieldMaps.length} fields filled in from your sources.` : `Still need: ${need.join(", ")}` }),
         details,
       );
     }),
@@ -556,7 +556,7 @@ function renderOutputs(v) {
       el("div", { class: "rec-report" }, el("p", { class: "rec-report-h", text: `${shown.length} document${shown.length === 1 ? "" : "s"} ready` }), el("p", { class: "docint-muted", text: `${nVals} values · ${v.attachments.length} source${v.attachments.length === 1 ? "" : "s"} · revision ${v.approval.dataRevision} · approved ${new Date(v.approval.at).toLocaleString()}` })),
     );
   } else if (a.state === "GENERATED") {
-    rep.replaceChildren(el("p", { class: "docint-muted", text: "Review the drafts below, then Approve. Any later change discards them." }));
+    rep.replaceChildren(el("p", { class: "docint-muted", text: "Have a look at the drafts, then approve. If you change anything after, they're drafted again." }));
   } else rep.replaceChildren();
   const base = (n) => n.replace(/\.(pdf|docx)$/i, "");
   const pdfByBase = {};
