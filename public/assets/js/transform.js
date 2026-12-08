@@ -304,7 +304,7 @@ async function openApps() {
           el(
             "li",
             { class: "docint-row docint-row--job" },
-            el("button", { type: "button", class: "docint-row-main", onclick: () => openApp(a.id) }, el("span", { class: "docint-file-name", text: a.title }), el("span", { class: "docint-muted", text: `${a.id} · ${a.attachments} source${a.attachments === 1 ? "" : "s"} · created ${fmtDate(a.created_at)} · updated ${fmtDate(a.updated_at)}` })),
+            el("button", { type: "button", class: "docint-row-main", onclick: () => openApp(a.id) }, el("span", { class: "docint-file-name", text: a.title }), el("span", { class: "docint-muted", text: `Application ${a.number ?? "—"} · ${a.attachments} source${a.attachments === 1 ? "" : "s"} · created ${fmtDate(a.created_at)} · updated ${fmtDate(a.updated_at)}` })),
             el("span", { class: "docint-status", "data-status": a.state.toLowerCase(), text: STATE_LABEL[a.state] ?? a.state }),
           ),
         )
@@ -389,7 +389,7 @@ function renderApp(v) {
   tr.v = v;
   const a = v.application;
   if (!location.hash.includes(`app=${a.id}`)) history.replaceState(null, "", `#org=${app.org}&app=${a.id}`);
-  $("[data-a-id]").textContent = a.id.replace(/^app_/, "APP-").slice(0, 14).toUpperCase();
+  $("[data-a-id]").textContent = a.number ? `Application ${a.number}` : a.id.replace(/^app_/, "APP-").slice(0, 14).toUpperCase();
   $("[data-a-title]").textContent = a.title;
   $("[data-a-meta]").textContent = `${STATE_LABEL[a.state] ?? a.state} · revision ${a.dataRevision} · auto-deletes ${fmtDate(a.expiresAt)}`;
 

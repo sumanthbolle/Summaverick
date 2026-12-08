@@ -306,6 +306,9 @@ async function process(env: Env, app: AppRow, actor: string): Promise<{ ran: num
 // ---------------------------------------------------------------- view
 
 async function view(env: Env, app: AppRow, withData = true) {
+  // A short, stable per-firm number for display (1-based, by creation order).
+  const seq = await env.DB.prepare(`SELECT COUNT(*) AS n FROM tr_applications WHERE org_id = ? AND state != 'CANCELLED' AND created_at <= ?`).bind(app.org_id, app.created_at).first<{ n: number }>();
+  const number = seq?.n ?? 1;
   const atts = (await env.DB.prepare(`SELECT id, file_name, format, bytes, sha256, result_json, created_at FROM tr_attachments WHERE application_id = ? ORDER BY created_at`).bind(app.id).all()).results ?? [];
   const exes = (await env.DB.prepare(`SELECT id, kind, status, attempts, error, metrics_json, input_revision, created_at, updated_at FROM tr_executions WHERE application_id = ? ORDER BY created_at`).bind(app.id).all()).results ?? [];
   const ds = withData ? await getData(env, app) : null;
@@ -331,6 +334,7 @@ async function view(env: Env, app: AppRow, withData = true) {
   return {
     application: {
       id: app.id,
+      number,
       title: app.title,
       state: app.state,
       failedStage: app.failed_stage,
@@ -378,7 +382,9 @@ export function transformRoutes(route: RouteMaker): RouteDef[] {
   return [
     R("GET", "/applications", async (_req, ctx, m) => {
       const r = await ctx.env.DB.prepare(
-        `SELECT a.id, a.title, a.state, a.created_at, a.updated_at, (SELECT COUNT(*) FROM tr_attachments t WHERE t.application_id = a.id) AS attachments
+        `SELECT a.id, a.title, a.state, a.created_at, a.updated_at,
+           (SELECT COUNT(*) FROM tr_attachments t WHERE t.application_id = a.id) AS attachments,
+           (SELECT COUNT(*) FROM tr_applications b WHERE b.org_id = a.org_id AND b.state != 'CANCELLED' AND b.created_at <= a.created_at) AS number
          FROM tr_applications a WHERE a.org_id = ? AND a.state != 'CANCELLED' ORDER BY a.updated_at DESC LIMIT 200`,
       )
         .bind(m.org)
