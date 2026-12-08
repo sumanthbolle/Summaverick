@@ -3639,3 +3639,20 @@ a.src-card__link:hover { border-color: var(--c-line-strong); }
 .tr-viewer[data-loading="true"] .tr-viewer-frame { opacity: .4; }
 @media (prefers-reduced-motion: no-preference) { .tr-viewer-box { animation: rec-rise .22s ease both; } }
 @media (max-width: 640px) { .tr-viewer-box { width: 100vw; height: 100vh; border-radius: 0; } }
+
+/* ---- Transform: a little more life ---- */
+.count { font-variant-numeric: tabular-nums; }
+.rec-action { transition: transform .12s ease, box-shadow .2s ease; }
+.rec-action:hover { box-shadow: 0 8px 24px color-mix(in srgb, var(--c-text) 22%, transparent); transform: translateY(-1px); }
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes rec-badge-pop { 0% { transform: scale(.6); opacity: 0; } 60% { transform: scale(1.12); } 100% { transform: scale(1); opacity: 1; } }
+  .tr-map-badge[data-ready="true"] { animation: rec-badge-pop .4s ease both; }
+  /* Stage dot that just became active gets a soft glow pulse (in addition to the ring). */
+  .rec-stage[data-state="active"] .rec-dot { box-shadow: 0 0 0 0 color-mix(in srgb, var(--light-cyan) 50%, transparent); }
+  /* Template chips settle in one after another. */
+  [data-tr-pick] { animation: rec-rise .35s ease both; }
+  [data-tr-pick]:nth-child(2) { animation-delay: .05s; }
+  [data-tr-pick]:nth-child(3) { animation-delay: .10s; }
+  [data-tr-pick]:nth-child(4) { animation-delay: .15s; }
+  [data-tr-pick]:nth-child(n+5) { animation-delay: .2s; }
+}

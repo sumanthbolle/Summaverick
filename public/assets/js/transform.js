@@ -391,7 +391,10 @@ function renderApp(v) {
   if (!location.hash.includes(`app=${a.id}`)) history.replaceState(null, "", `#org=${app.org}&app=${a.id}`);
   $("[data-a-id]").textContent = a.number ? `Application ${a.number}` : a.id.replace(/^app_/, "APP-").slice(0, 14).toUpperCase();
   $("[data-a-title]").textContent = a.title;
-  $("[data-a-meta]").textContent = `${STATE_LABEL[a.state] ?? a.state} · revision ${a.dataRevision} · auto-deletes ${fmtDate(a.expiresAt)}`;
+  const meta = [STATE_LABEL[a.state] ?? a.state];
+  if (a.dataRevision > 1) meta.push(`revision ${a.dataRevision}`);
+  meta.push(a.state === "CLOSED_COMPLETE" ? `kept until ${fmtDate(a.expiresAt)}` : `we remove the files on ${fmtDate(a.expiresAt)}`);
+  $("[data-a-meta]").textContent = meta.join(" · ");
 
   const at = STEPS.findIndex(([, st]) => st.includes(a.state));
   $("[data-a-stages]").replaceChildren(
@@ -424,9 +427,28 @@ function renderApp(v) {
   else if (section === "review") renderData(v, true);
   else if (section === "templates") renderTemplates(v);
   else if (section === "outputs") renderOutputs(v);
+  animateCounts();
 
   $("[data-tr-cancel]").hidden = ["CLOSED_COMPLETE", "CANCELLED"].includes(a.state);
 }
+
+// Numbers tick up from zero on render, so counts feel alive. Honors reduced-motion.
+function animateCounts() {
+  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  for (const el of document.querySelectorAll(".count[data-to]")) {
+    const to = Number(el.dataset.to);
+    if (!isFinite(to)) continue;
+    if (reduce || to <= 0) { el.textContent = String(to); continue; }
+    const dur = 650, t0 = performance.now();
+    const tick = (t) => {
+      const p = Math.min(1, (t - t0) / dur);
+      el.textContent = String(Math.round(to * (0.5 - Math.cos(Math.PI * p) / 2)));
+      if (p < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+}
+const count = (n) => el("span", { class: "count", "data-to": String(n), text: "0" });
 
 function renderSources(v) {
   const created = v.application.state === "CREATED";
@@ -538,7 +560,7 @@ async function renderTemplates(v) {
         "div",
         { class: "docint-card tr-map", "data-ready": String(!!r?.ready) },
         el("div", { class: "tr-map-head" }, el("h4", { text: t.name }), el("span", { class: "tr-map-badge", "data-ready": String(!!r?.ready), text: r?.ready ? "Ready" : `${need.length} to fix` })),
-        el("p", { class: "docint-muted", text: r?.ready ? `${map.fieldMaps.length} fields filled in from your sources.` : `Still need: ${need.join(", ")}` }),
+        r?.ready ? el("p", { class: "docint-muted" }, count(map.fieldMaps.length), " fields filled in from your sources.") : el("p", { class: "docint-muted", text: `Still need: ${need.join(", ")}` }),
         details,
       );
     }),
@@ -553,7 +575,7 @@ function renderOutputs(v) {
   if (final && v.approval) {
     const nVals = v.data ? v.data.fields.filter((f) => f.status !== "ignored").length : 0;
     rep.replaceChildren(
-      el("div", { class: "rec-report" }, el("p", { class: "rec-report-h", text: `${shown.length} document${shown.length === 1 ? "" : "s"} ready` }), el("p", { class: "docint-muted", text: `${nVals} values · ${v.attachments.length} source${v.attachments.length === 1 ? "" : "s"} · revision ${v.approval.dataRevision} · approved ${new Date(v.approval.at).toLocaleString()}` })),
+      el("div", { class: "rec-report" }, el("p", { class: "rec-report-h" }, count(shown.length), ` document${shown.length === 1 ? "" : "s"} ready`), el("p", { class: "docint-muted" }, count(nVals), ` values · ${v.attachments.length} source${v.attachments.length === 1 ? "" : "s"} · approved ${new Date(v.approval.at).toLocaleString()}`)),
     );
   } else if (a.state === "GENERATED") {
     rep.replaceChildren(el("p", { class: "docint-muted", text: "Have a look at the drafts, then approve. If you change anything after, they're drafted again." }));
