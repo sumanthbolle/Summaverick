@@ -27,6 +27,11 @@
 // Logging: routes to the host callback (sve_set_log) or stderr.
 void sve_logf(int level, const char *fmt, ...);
 
+// Starts the llama/ggml backends once (thread-safe). The first call registers Metal and compiles its
+// shaders, which takes seconds on a fresh install: call it only on the way to a model load, never from
+// sve_init (that runs on the iOS main thread at launch, where it tripped the 10 s launch watchdog).
+void sve_backend_ensure();
+
 // C API helpers (sve_assistant.cpp, sve_brain.cpp). Strings returned to the host are malloc'd (sve_free_string).
 inline char *dup(const std::string &s) {
     char *p = (char *)malloc(s.size() + 1);
