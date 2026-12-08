@@ -66,11 +66,35 @@
     "MAGIC_LINK_FROM": "login@summaverick.com",
     // Answers /ask-summaverick and its trending widgets while the Worker has no
     // PERPLEXITY_API_KEY. Set to "" to disable.
-    "ASK_FALLBACK_URL": "https://wandering-haze-b394.sumanthbolle312.workers.dev",
-    // Public, no-sign-in demo at /transform (shared demo workspace, files
-    // auto-deleted by retention). Remove this line to require email sign-in.
-    "DOCINT_POC": "1"
-  }
+    "ASK_FALLBACK_URL": "https://wandering-haze-b394.sumanthbolle312.workers.dev"
+  },
   // Account ID is supplied in CI as CLOUDFLARE_ACCOUNT_ID (do not hard-code a
   // token here). Optional: set "account_id" once you copy it from the dashboard.
+
+  // ---- demo.summaverick.com ---------------------------------------------------
+  // A separate Worker (summaverick-demo) with its own dev D1/KV/R2 so demo writes
+  // never touch live data. Public, no-sign-in demo (DOCINT_POC=1). The main
+  // Worker above stays sign-in-gated. Create the dev resources, paste their ids
+  // below, then `wrangler deploy --env demo`. See docs/demo-platform-plan.md.
+  "env": {
+    "demo": {
+      "name": "summaverick-demo",
+      "routes": [{ "pattern": "demo.summaverick.com", "custom_domain": true }],
+      "d1_databases": [
+        { "binding": "DB", "database_name": "summaverick-demo", "database_id": "REPLACE_WITH_DEMO_D1_ID", "migrations_dir": "migrations" }
+      ],
+      "kv_namespaces": [{ "binding": "CONFIG", "id": "REPLACE_WITH_DEMO_KV_ID" }],
+      "r2_buckets": [{ "binding": "BODIES", "bucket_name": "summaverick-demo-content" }],
+      "ai": { "binding": "AI" },
+      "browser": { "binding": "BROWSER" },
+      "triggers": { "crons": ["0 18 * * *"] },
+      "vars": {
+        "ENVIRONMENT": "demo",
+        "PUBLIC_ORIGIN": "https://demo.summaverick.com",
+        "MAGIC_LINK_FROM": "login@summaverick.com",
+        "ASK_FALLBACK_URL": "https://wandering-haze-b394.sumanthbolle312.workers.dev",
+        "DOCINT_POC": "1"
+      }
+    }
+  }
 }
