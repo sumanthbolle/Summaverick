@@ -496,7 +496,7 @@ function applySlotEdit(p: Element, value: string) {
   writeValue(t, "", value, "");
 }
 
-const DRAFT_TEXT = "DEMO / DRAFT — FOR REVIEW";
+const DRAFT_TEXT = "DRAFT — FOR REVIEW";
 
 function insertDraftMarker(doc: Document) {
   const body = doc.getElementsByTagNameNS(W_NS, "body")[0];

@@ -242,7 +242,7 @@ export async function fillPdf(original: Uint8Array, ir: DocumentIR, edits: PdfEd
   if (form.getFields().length) form.updateFieldAppearances(font);
   if (opts.draftMarker) {
     const p0 = pages[0]!;
-    for (const pg of pages) pg.drawText("DEMO / DRAFT - FOR REVIEW", { x: 36, y: 14, size: 9, font, color: rgb(0.75, 0.1, 0.1) });
+    for (const pg of pages) pg.drawText("DRAFT - FOR REVIEW", { x: 36, y: 14, size: 9, font, color: rgb(0.75, 0.1, 0.1) });
     void p0;
   }
   pdf.setProducer("Summaverick Document Intelligence");

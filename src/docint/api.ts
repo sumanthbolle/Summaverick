@@ -529,7 +529,7 @@ export function docintRoutes(route: RouteMaker): RouteDef[] {
       }
     }),
 
-    // Draft documents (marked DEMO / DRAFT — FOR REVIEW) for checking.
+    // Draft documents (marked DRAFT — FOR REVIEW) for checking.
     route("POST", `${P}/orgs/:org/jobs/:job/generate`, async (_req, ctx) => {
       const m = await member(ctx);
       if (m instanceof Response) return m;

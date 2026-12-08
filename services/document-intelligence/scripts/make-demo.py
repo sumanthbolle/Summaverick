@@ -110,7 +110,6 @@ for name in ("[Director 1]", "[Director 2]"):
     c = t.add_row().cells
     c[0].paragraphs[0].add_run(name)
     c[1].paragraphs[0].add_run("")
-footer(d)
 d.save(os.path.join(OUT, "directors-resolution.docx"))
 
 # ---- 2. Instrument of transfer (DRIW / transfer form) ------------------------
@@ -134,7 +133,6 @@ grid(d, [
     ("Dated", "[Resolution date]"),
 ])
 d.add_paragraph("Witness: [Witness name]")
-footer(d)
 d.save(os.path.join(OUT, "share-transfer-form.docx"))
 
 # ---- 3. Statement of particulars (transferee KYC) ----------------------------
@@ -158,7 +156,6 @@ grid(d, [
     ("Identification / UEN", "[Transferor ID]"),
 ])
 d.add_paragraph("This statement is pending the firm's review.")
-footer(d)
 d.save(os.path.join(OUT, "statement-of-particulars.docx"))
 
 # ---- 4. Client cover email ---------------------------------------------------
@@ -188,7 +185,6 @@ d.add_paragraph(
 d.add_paragraph("Please arrange for the documents to be signed and returned to us.")
 d.add_paragraph("Kind regards,")
 d.add_paragraph("[Adviser name]")
-footer(d)
 d.save(os.path.join(OUT, "client-cover-email.docx"))
 
 # ---- source: one instruction populates the whole set -------------------------

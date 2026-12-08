@@ -117,7 +117,7 @@ describe("anchored rendering", () => {
     expect(report.ok).toBe(true);
     expect(report.staticMismatches).toEqual([]);
     const out = analyseDocx(r.bytes, "B.docx", "x");
-    expect(out.blocks[0]!.text).toBe("DEMO / DRAFT — FOR REVIEW");
+    expect(out.blocks[0]!.text).toBe("DRAFT — FOR REVIEW");
     expect(block(out, "Dear").text).toBe("Dear Dr Rūta Šimkutė-O’Neill,");
   });
 
@@ -231,7 +231,7 @@ describe("workspace rules", () => {
     expect(text).toContain("Jonas Ebbe");
     expect(text).toContain("4,000"); // the original wrote 1,250
     expect(text).toContain("5 January 2027"); // the original wrote 14 February 2026
-    expect(text).toContain("DEMO / DRAFT — FOR REVIEW");
+    expect(text).toContain("DRAFT — FOR REVIEW");
     s.applyOps(s.version, [{ op: "update", fieldId: s.fields[0]!.id, label: "Seller" }]);
     expect(s.approved).toBeNull();
     expect(s.outputs.size).toBe(0);
@@ -333,7 +333,7 @@ describe("service access and lifecycle (model replaced by a test double)", () =>
     const dl = await c(`/sessions/${s.sessionId}/outputs/${docOut.id}`);
     expect(dl.headers.get("cache-control")).toBe("no-store");
     expect(dl.headers.get("content-disposition")).toMatch(/^attachment;/);
-    expect(analyseDocx(new Uint8Array(await dl.arrayBuffer()), "o.docx", "o").blocks[0]!.text).toBe("DEMO / DRAFT — FOR REVIEW");
+    expect(analyseDocx(new Uint8Array(await dl.arrayBuffer()), "o.docx", "o").blocks[0]!.text).toBe("DRAFT — FOR REVIEW");
 
     const other = client();
     await other("/sessions", { method: "POST" });
@@ -510,7 +510,7 @@ describe("PDF filling", () => {
     const text = (await analysePdf(out.bytes, "o.pdf", "o")).blocks.map((b) => b.text).join(" ");
     expect(text).toContain("Ann");
     expect(text).toContain("1 May 2027");
-    expect(text).toContain("DEMO / DRAFT");
+    expect(text).toContain("DRAFT - FOR REVIEW");
   });
 
   it("refuses a value that does not fit its place instead of overlapping text", async () => {
