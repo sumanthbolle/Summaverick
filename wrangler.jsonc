@@ -92,7 +92,7 @@
         "ENVIRONMENT": "demo",
         "PUBLIC_ORIGIN": "https://demo.summaverick.com",
         "MAGIC_LINK_FROM": "login@summaverick.com",
-        "ASK_FALLBACK_URL": "https://wandering-haze-b394.sumanthbolle312.workers.dev",
+        "ASK_FALLBACK_URL": "",
         "DOCINT_POC": "1"
       }
     }
