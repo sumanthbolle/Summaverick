@@ -3730,3 +3730,12 @@ a.src-card__link:hover { border-color: var(--c-line-strong); }
 .tr-side-v { font-size: var(--step--1); overflow-wrap: anywhere; }
 .tr-evidence--inline { border: 0; padding: .6rem 0 0; background: transparent; min-height: 0; }
 .tr-evidence--inline:empty { display: none; }
+
+/* Everyday TestFlight beta banner (everyday, privacy pages) */
+.beta-banner { position: relative; z-index: 1; margin-top: 72px; padding-block: .85rem; border-bottom: 1px solid color-mix(in srgb, var(--light-cyan) 24%, transparent); background: color-mix(in srgb, var(--light-cyan) 9%, var(--c-bg, transparent)); }
+.beta-banner__inner { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.beta-banner p { margin: 0; }
+.beta-banner__cta { white-space: nowrap; }
+.beta-banner + .product-hero { padding-top: 4rem; min-height: calc(100svh - 72px); }
+.beta-banner + .library-hero { padding-top: var(--space-8); }
+@media (max-width: 640px) { .beta-banner__cta { width: 100%; justify-content: center; } }
